@@ -1,0 +1,39 @@
+---
+- name: Add console users to the UniFi OS Server group
+  when:
+    - unifi_os_server_console_users | length > 0
+    - _uos_service_present | bool
+  ansible.builtin.user:
+    name: "{{ console_user }}"
+    groups: "{{ unifi_os_server_group }}"
+    append: true
+  loop: "{{ unifi_os_server_console_users }}"
+  loop_control:
+    loop_var: console_user
+
+- name: Manage the UniFi OS Server system service
+  tags:
+    - molecule-idempotence-notest
+  when:
+    - unifi_os_server_install_application | bool
+    - _uos_service_present | bool
+  ansible.builtin.systemd:
+    name: "{{ unifi_os_server_service_name }}.service"
+    enabled: "{{ unifi_os_server_service_enabled }}"
+    state: "{{ unifi_os_server_service_state }}"
+
+- name: Remove temp directory
+  tags:
+    - molecule-idempotence-notest
+  when: _uos_temp_dir.path is defined
+  ansible.builtin.file:
+    path: "{{ _uos_temp_dir.path }}"
+    state: absent
+    unsafe_writes: true
+
+- name: Report the UniFi OS Server console address
+  when: _uos_service_present | bool
+  ansible.builtin.debug:
+    msg: >-
+      UniFi OS Server {{ unifi_os_server_installed_version | default('') }} is available at
+      https://{{ ansible_default_ipv4.address | default(ansible_fqdn) }}:{{ unifi_os_server_web_port }}/

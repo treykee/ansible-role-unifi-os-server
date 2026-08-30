@@ -1,0 +1,72 @@
+---
+- name: Get the installed podman version
+  ansible.builtin.command:
+    cmd: podman --version
+  register: _uos_podman_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Set 'unifi_os_server_podman_version'
+  ansible.builtin.set_fact:
+    unifi_os_server_podman_version: >-
+      {{ _uos_podman_check.stdout | default('')
+         | regex_search('[0-9]+\\.[0-9]+(\\.[0-9]+)?') | default('0.0.0', true) }}
+
+- name: Assert podman meets the documented minimum
+  ansible.builtin.assert:
+    that:
+      - _uos_podman_check.rc == 0
+      - unifi_os_server_podman_version is version(unifi_os_server_min_podman_version, 'ge')
+    fail_msg: >-
+      UniFi OS Server requires podman {{ unifi_os_server_min_podman_version }} or later
+      (pasta/slirp4netns networking). Found '{{ unifi_os_server_podman_version }}'.
+      {{ ansible_distribution }} {{ ansible_distribution_version }} may need a backport
+      repository, or a newer release of the distribution.
+    success_msg: "podman {{ unifi_os_server_podman_version }} satisfies the minimum."
+    quiet: true
+
+- name: Get the installed glibc version
+  ansible.builtin.command:
+    cmd: getconf GNU_LIBC_VERSION
+  register: _uos_glibc_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Assert glibc meets the documented minimum
+  when: _uos_glibc_check.rc == 0
+  ansible.builtin.assert:
+    that:
+      - (_uos_glibc_check.stdout | regex_search('[0-9]+\\.[0-9]+')) is version(unifi_os_server_min_glibc_version, 'ge')
+    fail_msg: >-
+      UniFi OS Server requires glibc {{ unifi_os_server_min_glibc_version }} or later.
+      Found '{{ _uos_glibc_check.stdout | trim }}'.
+    success_msg: "'{{ _uos_glibc_check.stdout | trim }}' satisfies the minimum."
+    quiet: true
+
+- name: Assert the host meets the documented memory minimum
+  when: ansible_memtotal_mb is defined
+  ansible.builtin.assert:
+    that:
+      - ansible_memtotal_mb | int >= unifi_os_server_min_memory_mb | int
+    fail_msg: >-
+      UniFi OS Server requires at least {{ unifi_os_server_min_memory_mb }} MB of RAM.
+      This host reports {{ ansible_memtotal_mb }} MB.
+    success_msg: "{{ ansible_memtotal_mb }} MB of RAM satisfies the minimum."
+    quiet: true
+
+- name: Assert the root filesystem meets the documented free space minimum
+  vars:
+    _uos_root_mount: "{{ ansible_mounts | selectattr('mount', 'equalto', '/') | list | first | default({}) }}"
+  when:
+    - ansible_mounts is defined
+    - _uos_root_mount.size_available is defined
+  ansible.builtin.assert:
+    that:
+      - (_uos_root_mount.size_available | int) >= (unifi_os_server_min_disk_gb | int * 1024 * 1024 * 1024)
+    fail_msg: >-
+      UniFi OS Server requires at least {{ unifi_os_server_min_disk_gb }} GB of free storage on '/'.
+      This host reports {{ (_uos_root_mount.size_available | int / 1024 / 1024 / 1024) | round(1) }} GB.
+    success_msg: "Free space on '/' satisfies the minimum."
+    quiet: true

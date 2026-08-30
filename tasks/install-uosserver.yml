@@ -1,0 +1,42 @@
+---
+- name: Copy the UniFi OS Server installer from the control node
+  tags:
+    - molecule-idempotence-notest
+  when: unifi_os_server_installer_local_path | length > 0
+  ansible.builtin.copy:
+    src: "{{ unifi_os_server_installer_local_path }}"
+    dest: "{{ _uos_temp_dir.path }}/unifi-os-server.bin"
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Download the UniFi OS Server installer
+  tags:
+    - molecule-idempotence-notest
+  when: unifi_os_server_installer_local_path | length == 0
+  ansible.builtin.get_url:
+    url: "{{ _uos_installer_url }}"
+    dest: "{{ _uos_temp_dir.path }}/unifi-os-server.bin"
+    checksum: "{{ _uos_installer_checksum | default(omit, true) }}"
+    timeout: "{{ unifi_os_server_download_timeout }}"
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Run the UniFi OS Server installer
+  tags:
+    - molecule-idempotence-notest
+  ansible.builtin.command:
+    cmd: "{{ _uos_temp_dir.path }}/unifi-os-server.bin {{ unifi_os_server_installer_args }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  register: _uos_installer_run
+  changed_when: _uos_installer_run.rc == 0
+
+- name: Debug '_uos_installer_run'
+  ansible.builtin.debug:
+    var: _uos_installer_run
+    verbosity: 2
+
+- name: Re-resolve UniFi OS Server install state
+  ansible.builtin.include_tasks: "resolve-install-state.yml"

@@ -1,0 +1,67 @@
+---
+# Ubiquiti publishes one Linux build per architecture. Map Ansible's
+# 'ansible_architecture' onto the platform token used by the firmware API.
+unifi_os_server_platform_map:
+  x86_64: linux-x64
+  amd64: linux-x64
+  aarch64: linux-arm64
+  arm64: linux-arm64
+
+unifi_os_server_supported_os_families:
+  - Debian
+  - RedHat
+
+unifi_os_server_binary_paths:
+  - /usr/bin/uosserver
+  - /usr/local/bin/uosserver
+  - /usr/sbin/uosserver
+
+unifi_os_server_ports:
+  - port_number: 443
+    protocol: tcp
+    usage: "Port used for UniFi OS console HTTPS redirection."
+    optional: true
+  - port_number: 1900
+    protocol: udp
+    usage: "Port used for 'Make application discoverable on L2 network'."
+    optional: true
+  - port_number: 3478
+    protocol: udp
+    usage: "Port used for STUN."
+    optional: false
+  - port_number: 5514
+    protocol: udp
+    usage: "Port used for remote syslog capture."
+    optional: true
+  - port_number: 6789
+    protocol: tcp
+    usage: "Port used for UniFi mobile speed test."
+    optional: true
+  - port_number: 8080
+    protocol: tcp
+    usage: "Port used for device and application communication (inform)."
+    optional: false
+  - port_number: 8443
+    protocol: tcp
+    usage: "Port used for the legacy UniFi Network application GUI/API."
+    optional: true
+  - port_number: 8843
+    protocol: tcp
+    usage: "Port used for HTTPS portal redirection."
+    optional: true
+  - port_number: 8880
+    protocol: tcp
+    usage: "Port used for HTTP portal redirection."
+    optional: true
+  - port_number: 9543
+    protocol: tcp
+    usage: "Port used for the UniFi OS API."
+    optional: true
+  - port_number: 10001
+    protocol: udp
+    usage: "Port used for device discovery."
+    optional: false
+  - port_number: "{{ unifi_os_server_web_port }}"
+    protocol: tcp
+    usage: "Port used for the UniFi OS console GUI as seen in a web browser."
+    optional: false

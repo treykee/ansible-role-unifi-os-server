@@ -1,0 +1,26 @@
+---
+- name: Set the installer platform token for this host
+  ansible.builtin.set_fact:
+    _uos_platform: "{{ unifi_os_server_platform_map[ansible_architecture] }}"
+
+- name: Normalise the requested release
+  ansible.builtin.set_fact:
+    _uos_requested_version: "{{ unifi_os_server_version | string | lower | regex_replace('^v', '') }}"
+
+- name: Seed installation control facts
+  ansible.builtin.set_fact:
+    _uos_install_required: false
+    _uos_installer_url: "{{ unifi_os_server_installer_url }}"
+    _uos_installer_checksum: "{{ unifi_os_server_installer_checksum }}"
+    _uos_target_version: ""
+
+- name: Build the effective port list
+  ansible.builtin.set_fact:
+    _uos_effective_ports: >-
+      {{ unifi_os_server_ports if (unifi_os_server_include_optional_ports | bool)
+         else (unifi_os_server_ports | rejectattr('optional') | list) }}
+
+- name: Debug '_uos_platform'
+  ansible.builtin.debug:
+    var: _uos_platform
+    verbosity: 3

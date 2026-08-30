@@ -1,0 +1,103 @@
+---
+- name: Discover the newest published UniFi OS Server build
+  when:
+    - unifi_os_server_installer_local_path | length == 0
+    - unifi_os_server_installer_url | length == 0
+    - _uos_requested_version == "latest"
+  block:
+    - name: Query the Ubiquiti firmware API for the latest release
+      vars:
+        _uos_query: "filter=eq~~product~~unifi-os-server&filter=eq~~channel~~{{ unifi_os_server_channel }}"
+      ansible.builtin.uri:
+        url: "{{ unifi_os_server_api_url }}/firmware-latest?{{ _uos_query }}"
+        return_content: true
+      register: _uos_api_response
+      until: _uos_api_response is succeeded
+      retries: 3
+      delay: 5
+      check_mode: false
+
+    - name: Select the build matching this host architecture
+      ansible.builtin.set_fact:
+        _uos_firmware: >-
+          {{ _uos_api_response.json._embedded.firmware
+             | selectattr('platform', 'equalto', _uos_platform)
+             | list | first | default({}, true) }}
+
+- name: Discover a pinned UniFi OS Server build
+  when:
+    - unifi_os_server_installer_local_path | length == 0
+    - unifi_os_server_installer_url | length == 0
+    - _uos_requested_version != "latest"
+  block:
+    - name: Query the Ubiquiti firmware API for release '{{ _uos_requested_version }}'
+      vars:
+        _uos_query: "filter=eq~~product~~unifi-os-server&filter=eq~~version~~v{{ _uos_requested_version }}"
+      ansible.builtin.uri:
+        url: "{{ unifi_os_server_api_url }}/firmware?{{ _uos_query }}"
+        return_content: true
+      register: _uos_api_response
+      until: _uos_api_response is succeeded
+      retries: 3
+      delay: 5
+      check_mode: false
+
+    - name: Select the pinned build matching this host architecture
+      ansible.builtin.set_fact:
+        _uos_firmware: >-
+          {{ _uos_api_response.json._embedded.firmware
+             | selectattr('platform', 'equalto', _uos_platform)
+             | selectattr('version', 'equalto', 'v' ~ _uos_requested_version)
+             | list | first | default({}, true) }}
+
+- name: Assert a UniFi OS Server build was resolved
+  when: _uos_firmware is defined
+  ansible.builtin.assert:
+    that:
+      - _uos_firmware | length > 0
+    fail_msg: >-
+      No UniFi OS Server build was published for platform '{{ _uos_platform }}',
+      channel '{{ unifi_os_server_channel }}', release '{{ _uos_requested_version }}'.
+      Set 'unifi_os_server_installer_url' or 'unifi_os_server_installer_local_path' to
+      supply the installer directly.
+    success_msg: "Resolved UniFi OS Server {{ _uos_firmware.version | default('') }} for {{ _uos_platform }}."
+    quiet: true
+
+- name: Set installer facts from the resolved build
+  when:
+    - _uos_firmware is defined
+    - _uos_firmware | length > 0
+  ansible.builtin.set_fact:
+    _uos_installer_url: "{{ _uos_firmware._links.data.href }}"
+    _uos_installer_checksum: >-
+      {{ (unifi_os_server_verify_checksum | bool)
+         | ternary('sha256:' ~ _uos_firmware.sha256_checksum, '') }}
+    _uos_target_version: "{{ _uos_firmware.version | regex_replace('^v', '') }}"
+
+- name: Set installer facts from an explicitly supplied URL
+  when:
+    - unifi_os_server_installer_local_path | length == 0
+    - unifi_os_server_installer_url | length > 0
+  ansible.builtin.set_fact:
+    _uos_target_version: "{{ (_uos_requested_version == 'latest') | ternary('', _uos_requested_version) }}"
+
+- name: Set installer facts from a control node file
+  when: unifi_os_server_installer_local_path | length > 0
+  ansible.builtin.set_fact:
+    _uos_target_version: "{{ (_uos_requested_version == 'latest') | ternary('', _uos_requested_version) }}"
+
+- name: Determine whether an installation run is required
+  ansible.builtin.set_fact:
+    _uos_install_required: >-
+      {{ (unifi_os_server_force_reinstall | bool)
+         or (_uos_binary_path | length == 0)
+         or (_uos_target_version | length > 0 and unifi_os_server_installed_version != _uos_target_version) }}
+
+- name: Debug installer resolution
+  ansible.builtin.debug:
+    msg:
+      url: "{{ _uos_installer_url }}"
+      checksum: "{{ _uos_installer_checksum }}"
+      target_version: "{{ _uos_target_version }}"
+      install_required: "{{ _uos_install_required }}"
+    verbosity: 1

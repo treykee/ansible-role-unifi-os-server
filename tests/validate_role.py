@@ -1,0 +1,92 @@
+import os, re, sys, glob, yaml
+from jinja2 import Environment, TemplateSyntaxError
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+errors, warnings = [], []
+env = Environment()
+
+yml_files = []
+for dp, dn, fn in os.walk(ROOT):
+    if "/.git" in dp: continue
+    for f in fn:
+        if f.endswith((".yml", ".yaml")):
+            yml_files.append(os.path.join(dp, f))
+
+docs = {}
+for p in sorted(yml_files):
+    rel = os.path.relpath(p, ROOT)
+    raw = open(p, encoding="utf-8").read()
+    # style checks
+    for i, line in enumerate(raw.split("\n"), 1):
+        if "\t" in line: errors.append(f"{rel}:{i} tab character")
+        if line.rstrip("\n") != line.rstrip(): warnings.append(f"{rel}:{i} trailing whitespace")
+        if len(line) > 120: warnings.append(f"{rel}:{i} line >120 chars ({len(line)})")
+    if not raw.endswith("\n"): errors.append(f"{rel} missing newline at EOF")
+    if not raw.startswith("---"): warnings.append(f"{rel} missing document start '---'")
+    try:
+        docs[rel] = yaml.safe_load(raw)
+    except Exception as e:
+        errors.append(f"{rel} YAML parse error: {e}")
+        continue
+
+# jinja syntax across all scalar strings
+def walk(node, rel, path="$"):
+    if isinstance(node, dict):
+        for k, v in node.items(): walk(v, rel, f"{path}.{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node): walk(v, rel, f"{path}[{i}]")
+    elif isinstance(node, str) and ("{{" in node or "{%" in node):
+        try: env.parse(node)
+        except TemplateSyntaxError as e: errors.append(f"{rel} {path} Jinja error: {e} -> {node[:90]!r}")
+for rel, d in docs.items(): walk(d, rel)
+
+for p in glob.glob(os.path.join(ROOT, "templates", "*.j2")):
+    try: env.parse(open(p, encoding="utf-8").read())
+    except TemplateSyntaxError as e: errors.append(f"templates/{os.path.basename(p)} Jinja error: {e}")
+
+# task file structure + include targets + FQCN
+MODULE_KEYS = {"name","when","tags","register","loop","loop_control","vars","become","become_user",
+ "become_method","block","rescue","always","notify","changed_when","failed_when","ignore_errors",
+ "check_mode","delegate_to","with_first_found","environment","until","retries","delay","no_log","run_once"}
+task_files = [r for r in docs if r.startswith("tasks/")]
+for rel in sorted(task_files):
+    d = docs[rel]
+    if not isinstance(d, list): errors.append(f"{rel} is not a list of tasks"); continue
+    def check(tasks, rel):
+        for t in tasks:
+            if not isinstance(t, dict): errors.append(f"{rel} non-mapping task"); continue
+            if "name" not in t: errors.append(f"{rel} task without a name: {list(t)}")
+            elif not t["name"][:1].isupper(): warnings.append(f"{rel} name not capitalized: {t['name']!r}")
+            for sub in ("block","rescue","always"):
+                if sub in t: check(t[sub], rel)
+            mods = [k for k in t if k not in MODULE_KEYS]
+            for m in mods:
+                if "." not in m: errors.append(f"{rel} non-FQCN module '{m}' in {t.get('name')!r}")
+            if "ansible.builtin.include_tasks" in t:
+                tgt = t["ansible.builtin.include_tasks"]
+                if isinstance(tgt, str) and "{{" not in tgt:
+                    if not os.path.exists(os.path.join(ROOT,"tasks",tgt)):
+                        errors.append(f"{rel} include_tasks target missing: {tgt}")
+    check(d, rel)
+
+# variable definition coverage
+defined = set()
+for rel in ("defaults/main.yml","vars/main.yml","vars/Debian.yml","vars/RedHat.yml"):
+    v = docs.get(rel) or {}
+    defined |= set(v.keys())
+runtime_set = {"unifi_os_server_installed_version","unifi_os_server_podman_version"}
+used = set()
+for p in yml_files + glob.glob(os.path.join(ROOT,"templates","*.j2")):
+    if "/molecule/" in p: continue
+    used |= set(re.findall(r"\bunifi_os_server_[a-z0-9_]+", open(p, encoding="utf-8").read()))
+missing = sorted(used - defined - runtime_set)
+for m in missing: errors.append(f"variable used but never defined: {m}")
+unused = sorted(defined - used - {"debian_packages","redhat_packages"})
+for u in unused: warnings.append(f"variable defined but never used: {u}")
+
+print(f"YAML files checked: {len(yml_files)}")
+print(f"\n{len(errors)} ERROR(S)")
+for e in errors: print("  E:", e)
+print(f"\n{len(warnings)} WARNING(S)")
+for w in warnings: print("  W:", w)
+sys.exit(1 if errors else 0)

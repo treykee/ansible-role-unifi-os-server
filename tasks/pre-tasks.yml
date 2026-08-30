@@ -1,0 +1,49 @@
+---
+- name: Set SELinux to '{{ unifi_os_server_selinux_state }}'
+  when:
+    - unifi_os_server_manage_selinux | bool
+    - ansible_selinux is defined
+    - (ansible_selinux.status | default('disabled')) == "enabled"
+  ansible.posix.selinux:
+    policy: targeted
+    state: "{{ unifi_os_server_selinux_state }}"
+
+- name: Get firewalld status
+  tags:
+    - molecule-idempotence-notest
+  ansible.builtin.stat:
+    path: /usr/sbin/firewalld
+  register: _uos_firewalld_status
+
+- name: Get ufw status
+  tags:
+    - molecule-idempotence-notest
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: _uos_ufw_status
+
+- name: Stop UniFi OS Server before reinstalling
+  tags:
+    - molecule-idempotence-notest
+  when:
+    - _uos_install_required | bool
+    - _uos_service_present | bool
+  ansible.builtin.systemd:
+    name: "{{ unifi_os_server_service_name }}.service"
+    state: stopped
+
+- name: Create temp working directory
+  tags:
+    - molecule-idempotence-notest
+  when:
+    - _uos_install_required | bool
+    - _uos_temp_dir is not defined
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: uosserver
+  register: _uos_temp_dir
+
+- name: Debug '_uos_temp_dir'
+  ansible.builtin.debug:
+    var: _uos_temp_dir
+    verbosity: 3

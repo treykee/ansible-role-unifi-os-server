@@ -1,0 +1,55 @@
+---
+name: CI
+on:   # yamllint disable-line rule:truthy
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+defaults:
+  run:
+    working-directory: "treykee.unifi_os_server"
+
+jobs:
+  test:
+    name: Molecule test
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: ${{ !contains(github.event_name, 'pull_request') }}
+      matrix:
+        platforms:
+          - debian13
+          - ubuntu24
+          - rhel9
+          - fedora42
+
+    steps:
+      - name: Check out codebase.
+        uses: actions/checkout@v4
+        with:
+          path: "treykee.unifi_os_server"
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test Python dependencies.
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r venv/requirements.txt
+
+      - name: Install Ansible collection dependencies.
+        run: |
+          ansible-galaxy collection install ansible.posix community.general
+
+      - name: Run Molecule tests.
+        run: molecule test -s pipeline
+        env:
+          PY_COLORS: "1"
+          ANSIBLE_FORCE_COLOR: "1"
+          MOLECULE_PLATFORM_NAME: ${{ matrix.platforms }}

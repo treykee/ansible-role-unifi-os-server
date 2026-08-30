@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+{# managed by the treykee.unifi_os_server Ansible role #}
+<service version="1.0">
+    <short>uosserver</short>
+    <description>The UDP and TCP ports used by Ubiquiti UniFi OS Server.</description>
+{% for port in _uos_effective_ports %}
+    <!--{{ port.usage }}-->
+    <port port="{{ port.port_number }}" protocol="{{ port.protocol }}"/>
+{% endfor %}
+</service>

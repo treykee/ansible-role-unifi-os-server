@@ -1,0 +1,129 @@
+# Ansible Role: UniFi OS Server
+
+Installs Ubiquiti UniFi OS Server, and everything it needs, on RHEL and Debian
+based distributions.
+
+UniFi OS Server ships as a self-extracting installer that runs the console
+inside a rootful Podman container. This role handles the prerequisites Ubiquiti
+documents but does not install (podman, slirp4netns, uidmap), resolves the
+correct installer for the host architecture, verifies it, runs it, and opens the
+required ports.
+
+## Requirements
+
+The host must be x86-64 or arm64, run systemd, and provide glibc 2.31 or later.
+Ubiquiti's documented minimums — podman 4.9.3, slirp4netns 1.2, 2 GB RAM and
+10 GB free storage — are asserted before installation and can be relaxed with
+`unifi_os_server_assert_requirements`.
+
+Podman 4.9.3 is the practical floor for distribution support. Ubuntu 24.04 LTS
+and Debian 13 satisfy it from their own repositories; Ubuntu 22.04 (podman 3.4)
+and Debian 12 (podman 4.3) do not, and will fail the assertion unless a backport
+repository is configured first.
+
+Collections used by this role:
+
+```yaml
+collections:
+  - name: ansible.posix
+  - name: community.general
+```
+
+## Role Variables
+
+Available variables are listed below. For default values see `defaults/main.yml`:
+
+```yaml
+# Release selection
+unifi_os_server_version: latest        # or an exact release, e.g. '5.1.37'
+unifi_os_server_channel: release
+
+# Installer acquisition, highest precedence first
+unifi_os_server_installer_local_path: ""
+unifi_os_server_installer_url: ""
+unifi_os_server_installer_checksum: ""
+unifi_os_server_installer_args: ""
+unifi_os_server_api_url: https://fw-update.ubnt.com/api
+unifi_os_server_verify_checksum: true
+
+# Behaviour
+unifi_os_server_install_prerequisites: true
+unifi_os_server_install_application: true
+unifi_os_server_force_reinstall: false
+unifi_os_server_assert_requirements: true
+
+# Service and identity
+unifi_os_server_service_name: uosserver
+unifi_os_server_service_enabled: true
+unifi_os_server_service_state: started
+unifi_os_server_console_users: []
+
+# Networking
+unifi_os_server_web_port: 11443
+unifi_os_server_manage_firewall: true
+unifi_os_server_firewalld_zone: public
+unifi_os_server_include_optional_ports: false
+```
+
+Ubiquiti's installer URLs are opaque, per-build blobs — the version alone cannot
+be turned into a URL. With `unifi_os_server_version: latest` the role asks the
+Ubiquiti firmware API for the newest build matching the host's architecture and
+uses the SHA256 checksum the API returns. Pin a release by setting an exact
+version, or bypass discovery entirely with `unifi_os_server_installer_url` or
+`unifi_os_server_installer_local_path`.
+
+Set `unifi_os_server_install_application: false` to install and verify the
+prerequisites only. This is what the `pipeline` Molecule scenario does, because
+an 800 MB installer that boots a rootful container cannot run inside CI.
+
+## Dependencies
+
+None
+
+## Example Playbook
+
+```yaml
+- hosts: servers
+  roles:
+    - treykee.unifi_os_server
+```
+
+Pinning a release and granting an operator access to the `uosserver` CLI:
+
+```yaml
+- hosts: servers
+  vars:
+    unifi_os_server_version: "5.1.37"
+    unifi_os_server_console_users:
+      - trey
+  roles:
+    - treykee.unifi_os_server
+```
+
+## Ports
+
+The role opens the required ports listed in `vars/main.yml`. Set
+`unifi_os_server_include_optional_ports: true` to also open the optional ones
+(portal redirection, syslog capture, speed test, L2 discovery). See
+`docs/ports.md` for the full table.
+
+## Operating
+
+The installer owns the `uosserver` systemd unit and CLI:
+
+```console
+sudo systemctl status uosserver
+sudo uosserver status
+sudo uosserver version
+sudo uosserver-purge    # removes UniFi OS Server and all of its data
+```
+
+The console is served over HTTPS on port 11443.
+
+## License
+
+MIT / BSD
+
+## Author Information
+
+This role was created in 2026 by [Trey Keenon] (<https://www.treykee.me/>)

@@ -1,0 +1,31 @@
+---
+- name: Assert a supported operating system family
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family in unifi_os_server_supported_os_families
+    fail_msg: >-
+      UniFi OS Server requires a glibc, systemd based Linux distribution.
+      {{ ansible_distribution }} {{ ansible_distribution_version }}
+      ({{ ansible_os_family }}) is not supported by this role.
+    success_msg: "{{ ansible_distribution }} {{ ansible_distribution_version }} is a supported platform."
+    quiet: true
+
+- name: Assert a supported processor architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture in unifi_os_server_platform_map
+    fail_msg: >-
+      Ubiquiti publishes Linux builds for x86-64 and arm64 only.
+      No UniFi OS Server build exists for '{{ ansible_architecture }}'.
+    success_msg: "'{{ ansible_architecture }}' maps to a published UniFi OS Server build."
+    quiet: true
+
+- name: Assert systemd is the service manager
+  ansible.builtin.assert:
+    that:
+      - ansible_service_mgr == "systemd"
+    fail_msg: >-
+      UniFi OS Server ships systemd units and cannot be managed by
+      '{{ ansible_service_mgr }}'.
+    success_msg: "systemd is the active service manager."
+    quiet: true

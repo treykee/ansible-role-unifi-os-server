@@ -1,0 +1,55 @@
+---
+# defaults file for unifi-os-server
+
+# Release selection. Use 'latest' to auto-discover the newest build from the
+# Ubiquiti firmware API, or pin an exact release such as '5.1.37'.
+unifi_os_server_version: latest
+unifi_os_server_channel: release
+
+# Installer acquisition. Precedence is:
+#   1. unifi_os_server_installer_local_path  (file staged from the control node)
+#   2. unifi_os_server_installer_url         (explicit download URL)
+#   3. auto-discovery via the Ubiquiti firmware API
+unifi_os_server_installer_local_path: ""
+unifi_os_server_installer_url: ""
+unifi_os_server_installer_checksum: ""
+unifi_os_server_installer_args: ""
+unifi_os_server_api_url: https://fw-update.ubnt.com/api
+unifi_os_server_download_timeout: 900
+unifi_os_server_verify_checksum: true
+
+# Installation behaviour
+unifi_os_server_install_prerequisites: true
+unifi_os_server_install_application: true
+unifi_os_server_force_reinstall: false
+unifi_os_server_assert_requirements: true
+
+# Service management. The installer creates and owns the 'uosserver' unit.
+unifi_os_server_service_name: uosserver
+unifi_os_server_service_enabled: true
+unifi_os_server_service_state: started
+
+# Identity created by the installer. Accounts listed in
+# 'unifi_os_server_console_users' are added to the group so they may drive the
+# 'uosserver' CLI without root.
+unifi_os_server_user: uosserver
+unifi_os_server_group: uosserver
+unifi_os_server_console_users: []
+
+# Networking
+unifi_os_server_web_port: 11443
+unifi_os_server_manage_firewall: true
+unifi_os_server_firewalld_zone: public
+unifi_os_server_include_optional_ports: false
+
+# SELinux. The installer runs rootful Podman with host networking; targeted
+# policy is not shipped by Ubiquiti.
+unifi_os_server_manage_selinux: true
+unifi_os_server_selinux_state: permissive
+
+# Documented minimums, asserted when 'unifi_os_server_assert_requirements'
+unifi_os_server_min_podman_version: "4.9.3"
+unifi_os_server_min_slirp4netns_version: "1.2"
+unifi_os_server_min_glibc_version: "2.31"
+unifi_os_server_min_memory_mb: 2048
+unifi_os_server_min_disk_gb: 10

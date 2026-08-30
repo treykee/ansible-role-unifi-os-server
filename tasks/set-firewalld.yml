@@ -1,0 +1,23 @@
+---
+- name: Template the UniFi OS Server firewalld service definition
+  vars:
+    target_state: reloaded
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/uosserver.xml.j2"
+    dest: /etc/firewalld/services/uosserver.xml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update firewalld
+
+- name: Reload firewalld so the service definition is available
+  ansible.builtin.meta: flush_handlers
+
+- name: Allow UniFi OS Server traffic
+  ansible.posix.firewalld:
+    service: uosserver
+    permanent: true
+    immediate: true
+    zone: "{{ unifi_os_server_firewalld_zone }}"
+    state: enabled
+  ignore_errors: "{{ ansible_check_mode }}"

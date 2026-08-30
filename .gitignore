@@ -1,0 +1,28 @@
+# Ignore everything
+*
+# But descend into directories
+!*/
+# These specifically belong in source
+!/defaults/**
+!/docs/**
+!/.devcontainer/**
+!/.github/**
+!/files/**
+!/handlers/**
+!/meta/**
+!/molecule/**
+!/tasks/**
+!/templates/**
+!/tests/**
+!/vars/**
+!/venv/requirements.txt
+!/.ansible-lint
+!/.ansible-lint-ignore
+!/.editorconfig
+!/.gitattributes
+!/.gitignore
+!/.prettierrc
+!/.yamllint
+!/LICENSE
+!/README.md
+!/requirements.yml

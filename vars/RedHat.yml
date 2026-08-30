@@ -1,0 +1,7 @@
+---
+redhat_packages:
+  - ca-certificates
+  - curl
+  - podman
+  - shadow-utils
+  - slirp4netns

@@ -1,0 +1,7 @@
+---
+debian_packages:
+  - ca-certificates
+  - curl
+  - podman
+  - slirp4netns
+  - uidmap

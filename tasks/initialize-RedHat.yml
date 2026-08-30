@@ -1,0 +1,13 @@
+---
+- name: Install prerequisite packages
+  ansible.builtin.dnf:
+    name: "{{ redhat_packages }}"
+    state: present
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Enable the podman socket
+  ansible.builtin.systemd:
+    name: podman.socket
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"

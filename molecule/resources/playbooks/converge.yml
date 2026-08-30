@@ -1,0 +1,16 @@
+---
+# The UniFi OS Server installer is an ~800 MB self-extracting binary that boots
+# a rootful Podman container. That cannot run inside the CI container, so the
+# pipeline scenario exercises everything up to the installer: platform asserts,
+# prerequisite installation, install-state discovery, installer resolution
+# against the Ubiquiti firmware API, and firewall configuration.
+- name: Converge
+  gather_facts: true
+  hosts: all
+
+  vars:
+    unifi_os_server_install_application: false
+    unifi_os_server_assert_requirements: false
+
+  roles:
+    - treykee.unifi_os_server

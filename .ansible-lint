@@ -1,0 +1,8 @@
+---
+exclude_paths:
+  - .vscode/
+  - .github/
+
+skip_list:
+  - yaml
+  - role-name

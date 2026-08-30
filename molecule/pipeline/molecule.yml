@@ -1,0 +1,51 @@
+---
+dependency:
+  name: galaxy
+  enabled: false
+driver:
+  name: podman
+lint: |
+  yamllint .
+  ansible-lint .
+platforms:
+  - name: debian13
+    image: debian:13
+    systemd: true
+    command: "/lib/systemd/systemd"
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+    capabilities:
+      - SYS_ADMIN
+  - name: ubuntu24
+    image: ubuntu:24.04
+    systemd: true
+    command: "/lib/systemd/systemd"
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+    capabilities:
+      - SYS_ADMIN
+  - name: rhel9
+    image: ubi9/ubi-init
+    registry: registry.access.redhat.com
+    systemd: true
+    command: "/usr/sbin/init"
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+    capabilities:
+      - SYS_ADMIN
+    pre_build_image: true
+  - name: fedora42
+    image: fedora:42
+    systemd: true
+    command: "/usr/sbin/init"
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+    capabilities:
+      - SYS_ADMIN
+provisioner:
+  name: ansible
+  playbooks:
+    converge: ../resources/playbooks/converge.yml
+    verify: ../resources/playbooks/verify.yml
+verifier:
+  name: ansible

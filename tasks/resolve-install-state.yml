@@ -1,0 +1,48 @@
+---
+- name: Resolve UniFi OS Server install state
+  block:
+    - name: Locate the 'uosserver' command
+      ansible.builtin.stat:
+        path: "{{ path }}"
+      loop: "{{ unifi_os_server_binary_paths }}"
+      loop_control:
+        loop_var: path
+      register: _uos_binary_status
+
+    - name: Set '_uos_binary_path'
+      ansible.builtin.set_fact:
+        _uos_binary_path: >-
+          {{ _uos_binary_status.results | selectattr('stat.exists')
+             | map(attribute='stat.path') | list | first | default('', true) }}
+
+    - name: Populate service facts
+      ansible.builtin.service_facts:
+
+    - name: Set '_uos_service_present'
+      ansible.builtin.set_fact:
+        _uos_service_present: >-
+          {{ (unifi_os_server_service_name ~ '.service')
+             in (ansible_facts.services | default({})) }}
+
+    - name: Get the installed UniFi OS Server version
+      when: _uos_binary_path | length > 0
+      ansible.builtin.command:
+        cmd: "{{ _uos_binary_path }} version"
+      register: _uos_version_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Set 'unifi_os_server_installed_version'
+      ansible.builtin.set_fact:
+        unifi_os_server_installed_version: >-
+          {{ _uos_version_check.stdout | default('')
+             | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+') | default('', true) }}
+
+    - name: Debug UniFi OS Server install state
+      ansible.builtin.debug:
+        msg:
+          binary: "{{ _uos_binary_path }}"
+          service_present: "{{ _uos_service_present }}"
+          installed_version: "{{ unifi_os_server_installed_version }}"
+        verbosity: 1

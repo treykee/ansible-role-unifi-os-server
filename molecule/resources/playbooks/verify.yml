@@ -1,0 +1,38 @@
+---
+- name: Verify
+  gather_facts: true
+  hosts: all
+
+  tasks:
+    - name: Confirm podman is installed
+      ansible.builtin.command:
+        cmd: podman --version
+      register: podman_version
+      changed_when: false
+
+    - name: Confirm podman meets the UniFi OS Server minimum
+      ansible.builtin.assert:
+        that:
+          - (podman_version.stdout | regex_search('[0-9]+\\.[0-9]+(\\.[0-9]+)?')) is version('4.9.3', 'ge')
+        fail_msg: "podman {{ podman_version.stdout }} is older than the UniFi OS Server minimum of 4.9.3"
+        quiet: true
+
+    - name: Confirm slirp4netns is installed
+      ansible.builtin.command:
+        cmd: slirp4netns --version
+      register: slirp4netns_version
+      changed_when: false
+
+    - name: Confirm the installer resolves against the Ubiquiti firmware API
+      ansible.builtin.uri:
+        url: >-
+          https://fw-update.ubnt.com/api/firmware-latest?filter=eq~~product~~unifi-os-server&filter=eq~~channel~~release
+        return_content: true
+      register: firmware_api
+
+    - name: Confirm a Linux build exists for this architecture
+      ansible.builtin.assert:
+        that:
+          - (firmware_api.json._embedded.firmware | selectattr('platform', 'equalto', 'linux-x64') | list | length) > 0
+        fail_msg: "No linux-x64 UniFi OS Server build was returned by the firmware API"
+        quiet: true

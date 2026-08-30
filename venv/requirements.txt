@@ -1,0 +1,6 @@
+ansible-core>=2.16
+ansible-lint>=24.2
+molecule>=24.2
+molecule-plugins[podman]>=23.5
+yamllint>=1.35
+requests>=2.31

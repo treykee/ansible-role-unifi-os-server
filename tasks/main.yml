@@ -1,0 +1,61 @@
+---
+- name: Include OS specific variables
+  ansible.builtin.include_vars: "{{ item }}"
+  with_first_found:
+    - files:
+        - "{{ ansible_os_family }}.yml"
+    - paths:
+        - vars
+      skip: true
+
+- name: Assert the platform is supported by UniFi OS Server
+  ansible.builtin.include_tasks: "assert-platform.yml"
+
+- name: Set dynamic variables
+  ansible.builtin.include_tasks: "set-vars.yml"
+
+- name: Include OS specific prerequisite tasks
+  when: unifi_os_server_install_prerequisites | bool
+  ansible.builtin.include_tasks: "{{ item }}"
+  with_first_found:
+    - files:
+        - "initialize-{{ ansible_os_family }}.yml"
+    - paths:
+        - tasks
+      skip: true
+
+- name: Assert the runtime prerequisites are satisfied
+  when: unifi_os_server_assert_requirements | bool
+  ansible.builtin.include_tasks: "assert-prerequisites.yml"
+
+- name: Resolve UniFi OS Server install state
+  ansible.builtin.include_tasks: "resolve-install-state.yml"
+
+- name: Resolve the UniFi OS Server installer
+  when: unifi_os_server_install_application | bool
+  ansible.builtin.include_tasks: "resolve-installer.yml"
+
+- name: Include pre-tasks
+  ansible.builtin.include_tasks: "pre-tasks.yml"
+
+- name: Include UniFi OS Server installation tasks
+  when:
+    - unifi_os_server_install_application | bool
+    - _uos_install_required | bool
+  ansible.builtin.include_tasks: "install-uosserver.yml"
+
+- name: Include UniFi OS Server firewalld tasks
+  when:
+    - unifi_os_server_manage_firewall | bool
+    - _uos_firewalld_status.stat.exists
+  ansible.builtin.include_tasks: "set-firewalld.yml"
+
+- name: Include UniFi OS Server ufw tasks
+  when:
+    - unifi_os_server_manage_firewall | bool
+    - not _uos_firewalld_status.stat.exists
+    - _uos_ufw_status.stat.exists
+  ansible.builtin.include_tasks: "set-ufw.yml"
+
+- name: Include post-tasks
+  ansible.builtin.include_tasks: "post-tasks.yml"

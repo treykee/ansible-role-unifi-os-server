@@ -1,0 +1,12 @@
+---
+- name: Allow UniFi OS Server traffic
+  community.general.ufw:
+    rule: allow
+    port: "{{ port.port_number }}"
+    proto: "{{ port.protocol }}"
+    comment: "UniFi OS Server: {{ port.usage }}"
+  loop: "{{ _uos_effective_ports }}"
+  loop_control:
+    loop_var: port
+    label: "{{ port.port_number }}/{{ port.protocol }}"
+  ignore_errors: "{{ ansible_check_mode }}"
