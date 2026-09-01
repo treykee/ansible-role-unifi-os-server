@@ -84,6 +84,37 @@ for m in missing: errors.append(f"variable used but never defined: {m}")
 unused = sorted(defined - used - {"debian_packages","redhat_packages"})
 for u in unused: warnings.append(f"variable defined but never used: {u}")
 
+
+# molecule scenario sanity (ansible-native: no driver plugins, no platforms)
+MOLECULE_TOP = {"ansible","dependency","driver","lint","log","platforms","prerun",
+                "provisioner","role_name_check","scenario","shared_state","verifier"}
+REMOVED = {"driver","platforms"}
+scenarios = [r for r in docs if r.startswith("molecule/") and r.endswith("molecule.yml")]
+if not scenarios: errors.append("no molecule scenarios found")
+for rel in sorted(scenarios):
+    cfg = docs[rel] or {}
+    sdir = os.path.join(ROOT, os.path.dirname(rel))
+    for k in cfg:
+        if k not in MOLECULE_TOP: errors.append(f"{rel} unknown molecule key '{k}'")
+        elif k in REMOVED:
+            errors.append(f"{rel} '{k}' was removed by ansible-native molecule; "
+                          "use the default driver with create/destroy playbooks")
+        elif k == "lint": warnings.append(f"{rel} 'lint' is deprecated")
+    for key, pb in (cfg.get("ansible", {}).get("playbooks") or {}).items():
+        if not os.path.exists(os.path.normpath(os.path.join(sdir, pb))):
+            errors.append(f"{rel} ansible.playbooks.{key} missing: {pb}")
+    inv = os.path.join(sdir, "inventory", "hosts.yml")
+    if not os.path.exists(inv):
+        errors.append(f"{rel} has no inventory/hosts.yml")
+    else:
+        hosts = ((yaml.safe_load(open(inv)) or {}).get("all", {})
+                 .get("children", {}).get("molecule", {}).get("hosts") or {})
+        if not hosts: errors.append(f"{rel} inventory defines no hosts in group 'molecule'")
+        for h, hv in hosts.items():
+            hv = hv or {}
+            for req in ("ansible_connection", "container_image"):
+                if req not in hv: errors.append(f"{rel} inventory host '{h}' missing {req}")
+
 print(f"YAML files checked: {len(yml_files)}")
 print(f"\n{len(errors)} ERROR(S)")
 for e in errors: print("  E:", e)

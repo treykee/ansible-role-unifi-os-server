@@ -10,28 +10,13 @@ on:   # yamllint disable-line rule:truthy
   schedule:
     - cron: "0 6 * * 1"
 
-defaults:
-  run:
-    working-directory: "treykee.unifi_os_server"
-
 jobs:
-  test:
-    name: Molecule test
+  lint:
+    name: Lint
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: ${{ !contains(github.event_name, 'pull_request') }}
-      matrix:
-        platforms:
-          - debian13
-          - ubuntu24
-          - rhel9
-          - fedora42
-
     steps:
       - name: Check out codebase.
         uses: actions/checkout@v4
-        with:
-          path: "treykee.unifi_os_server"
 
       - name: Set up Python 3.
         uses: actions/setup-python@v5
@@ -43,13 +28,46 @@ jobs:
           python3 -m pip install --upgrade pip
           python3 -m pip install -r venv/requirements.txt
 
-      - name: Install Ansible collection dependencies.
+      - name: Run the offline validators.
         run: |
-          ansible-galaxy collection install ansible.posix community.general
+          python3 tests/validate_role.py
+          python3 tests/test_resolve_logic.py
+
+      - name: Run yamllint and ansible-lint.
+        run: |
+          yamllint .
+          ansible-lint .
+
+  test:
+    name: Molecule test
+    runs-on: ubuntu-24.04
+    needs: lint
+    steps:
+      - name: Check out codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test Python dependencies.
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r venv/requirements.txt
+
+      # Molecule resolves the role by its Galaxy name, which never matches the
+      # checkout directory name. Same trick the devcontainer's post-create uses.
+      - name: Put the role on the Ansible roles path.
+        run: |
+          mkdir -p ~/.ansible/roles
+          ln -sfn "${GITHUB_WORKSPACE}" ~/.ansible/roles/treykee.unifi_os_server
+
+      - name: Install Ansible collection dependencies.
+        run: ansible-galaxy collection install -r requirements.yml
 
       - name: Run Molecule tests.
         run: molecule test -s pipeline
         env:
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"
-          MOLECULE_PLATFORM_NAME: ${{ matrix.platforms }}

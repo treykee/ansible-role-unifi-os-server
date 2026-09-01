@@ -2,3 +2,6 @@
 collections:
   - name: ansible.posix
   - name: community.general
+  # Molecule creates its test instances with containers.podman
+  - name: containers.podman
+    version: ">=1.10.0"

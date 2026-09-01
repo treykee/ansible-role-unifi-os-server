@@ -1,33 +1,36 @@
 ---
+# Ansible-native configuration: no driver plugin, no 'platforms'. Instances are
+# ordinary inventory hosts created by 'resources/playbooks/create.yml' with
+# containers.podman.
+ansible:
+  cfg:
+    defaults:
+      deprecation_warnings: false
+      callbacks_enabled: profile_tasks
+  env:
+    ANSIBLE_ROLES_PATH: "${MOLECULE_PROJECT_DIRECTORY}/..:${HOME}/.ansible/roles"
+  executor:
+    args:
+      ansible_playbook:
+        - "--inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory/"
+  playbooks:
+    create: ../resources/playbooks/create.yml
+    destroy: ../resources/playbooks/destroy.yml
+    converge: ../resources/playbooks/converge.yml
+    verify: ../resources/playbooks/verify.yml
+
 dependency:
   name: galaxy
-  enabled: false
-driver:
-  name: podman
-platforms:
-  - name: shim
-provisioner:
-  name: ansible
+  options:
+    requirements-file: "${MOLECULE_PROJECT_DIRECTORY}/requirements.yml"
+
 verifier:
   name: ansible
+
 scenario:
-  create_sequence:
-    - create
-  check_sequence:
-    - destroy
-    - create
-    - converge
-    - check
-    - destroy
-  converge_sequence:
-    - create
-    - converge
-  destroy_sequence:
-    - destroy
   test_sequence:
-    - lint
+    - dependency
     - destroy
-    - syntax
     - create
     - converge
     - idempotence

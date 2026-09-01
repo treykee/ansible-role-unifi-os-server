@@ -1,0 +1,16 @@
+---
+- name: Retrieve the container log
+  ansible.builtin.command:
+    cmd: "podman logs {{ item.container.Name }}"
+  changed_when: false
+  failed_when: false
+  register: _molecule_container_log
+
+- name: Fail with the container log
+  ansible.builtin.fail:
+    msg: |
+      Container {{ item.container.Name }} failed to start.
+      Exit code: {{ item.container.State.ExitCode }}
+      Running:   {{ item.container.State.Running }}
+      Log:
+      {{ _molecule_container_log.stdout | default('no log available') }}

@@ -63,3 +63,58 @@ tooling is available.
   installer itself uses rootful Podman directly and may not need it.
 - Debian 12 / Ubuntu 22.04 support would need a backports task; deliberately not
   written until there is a host that needs it.
+
+## 2026-08-31 — Molecule scenarios rewritten ansible-native
+
+The scenarios copied from `ansible-role-unifi-network` targeted the Molecule
+v6-era schema. Current Molecule ("ansible-native") **removed driver plugins and
+the `platforms:` key**: you use the `default` driver with your own `create.yml`
+and `destroy.yml`, and declare instances as ordinary inventory hosts. Nothing
+using `driver: podman` + `platforms:` will run on it.
+
+### What changed
+
+| Before | After |
+| --- | --- |
+| `driver: {name: podman}` + `platforms:` list | `default` driver; `containers.podman.podman_container` in `resources/playbooks/create.yml` / `destroy.yml` |
+| Molecule-generated inventory | `molecule/<scenario>/inventory/hosts.yml`, group `molecule`, `ansible_connection: containers.podman.podman` |
+| `provisioner.playbooks`, `provisioner.config_options` | `ansible.playbooks`, `ansible.cfg`, `ansible.env`, `ansible.executor.args` |
+| `lint:` key in `molecule.yml` (deprecated) | a separate `lint` job in CI, `make lint` locally |
+| `molecule/default` was a shim | `default` is now a real one-container fast loop (Debian 13) |
+| CI matrix via `MOLECULE_PLATFORM_NAME` | one `pipeline` run creating all four distro containers |
+| `molecule-plugins[podman]` in requirements | removed — it is the deprecated driver-plugin path |
+
+Test images are `geerlingguy/docker-<distro>-ansible`, which are built for this:
+started with `container_command: /usr/lib/systemd/systemd`,
+`container_systemd: always` and `container_privileged: true` so systemd is PID 1
+and the role's `service_facts` / `systemd` tasks behave.
+
+### Role resolution
+
+Molecule resolves the role under test by its Galaxy name, which never matches an
+`ansible-role-*` checkout directory. Rather than the old trick of checking out
+into a directory literally named `treykee.unifi_os_server`, both the devcontainer
+and CI now symlink the workspace into `~/.ansible/roles/<namespace>.<role_name>`
+— a path already on Ansible's default `roles_path`. `.devcontainer/post-create.sh`
+reads the name straight out of `meta/main.yml`, so the same script serves both
+repos. `molecule.yml` also sets `ANSIBLE_ROLES_PATH` to the parent directory as a
+fallback.
+
+### Devcontainer
+
+`postCreateCommand` now runs `.devcontainer/post-create.sh`, which creates that
+symlink, installs `venv/requirements.txt` and `requirements.yml`, prints the
+toolchain versions, and runs a `podman info` preflight that names the `runArgs`
+to check if nested Podman is not working. A `Makefile` wraps the loop:
+`make converge` / `verify` / `login` / `test` / `test-all` / `destroy` / `lint` /
+`check`.
+
+### Not verified
+
+None of this was executed. There is no container daemon and no PyPI access in
+either workspace this was built from, so Molecule could not be installed or run.
+The configuration follows the current Molecule podman example and the published
+`molecule.json` schema; `tests/validate_role.py` now also rejects `driver:` and
+`platforms:` keys, checks that every `ansible.playbooks` target exists, and
+checks each scenario inventory declares hosts with a connection and an image.
+First real run is expected to shake out image tags and Podman-in-Podman details.

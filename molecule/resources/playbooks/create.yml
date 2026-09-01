@@ -1,0 +1,38 @@
+---
+- name: Create
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Create containers from inventory
+      containers.podman.podman_container:
+        name: "{{ item }}"
+        hostname: "{{ item }}"
+        image: "{{ hostvars[item]['container_image'] }}"
+        command: "{{ hostvars[item]['container_command'] | default('sleep 1d') }}"
+        systemd: "{{ hostvars[item]['container_systemd'] | default(false) }}"
+        privileged: "{{ hostvars[item]['container_privileged'] | default(false) }}"
+        capabilities: "{{ hostvars[item]['container_capabilities'] | default(omit) }}"
+        volumes: "{{ hostvars[item]['container_volumes'] | default(omit) }}"
+        tmpfs: "{{ hostvars[item]['container_tmpfs'] | default(omit) }}"
+        log_driver: "{{ hostvars[item]['container_log_driver'] | default('json-file') }}"
+        state: started
+      register: _molecule_containers
+      loop: "{{ groups['molecule'] }}"
+
+    - name: Report containers that failed to start
+      ansible.builtin.include_tasks:
+        file: tasks/create-fail.yml
+      when: >
+        item.container.State.ExitCode != 0 or
+        not item.container.State.Running
+      loop: "{{ _molecule_containers.results }}"
+      loop_control:
+        label: "{{ item.container.Name }}"
+
+    - name: Wait for containers to accept a connection
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['molecule'] }}"

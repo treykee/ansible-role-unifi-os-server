@@ -24,5 +24,6 @@
 !/.prettierrc
 !/.yamllint
 !/LICENSE
+!/Makefile
 !/README.md
 !/requirements.yml

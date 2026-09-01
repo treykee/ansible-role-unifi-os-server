@@ -22,7 +22,16 @@
   ],
   "customizations": {
     "vscode": {
-      "extensions": ["redhat.ansible", "redhat.vscode-redhat-account"]
+      "extensions": [
+        "redhat.ansible",
+        "redhat.vscode-redhat-account",
+        "redhat.vscode-yaml"
+      ]
     }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "containerEnv": {
+    "PY_COLORS": "1",
+    "ANSIBLE_FORCE_COLOR": "1"
   }
 }

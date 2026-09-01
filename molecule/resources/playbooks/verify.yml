@@ -1,7 +1,14 @@
 ---
 - name: Verify
+  hosts: molecule
   gather_facts: true
-  hosts: all
+
+  vars:
+    verify_platform_map:
+      x86_64: linux-x64
+      amd64: linux-x64
+      aarch64: linux-arm64
+      arm64: linux-arm64
 
   tasks:
     - name: Confirm podman is installed
@@ -24,15 +31,20 @@
       changed_when: false
 
     - name: Confirm the installer resolves against the Ubiquiti firmware API
+      vars:
+        _query: "filter=eq~~product~~unifi-os-server&filter=eq~~channel~~release"
       ansible.builtin.uri:
-        url: >-
-          https://fw-update.ubnt.com/api/firmware-latest?filter=eq~~product~~unifi-os-server&filter=eq~~channel~~release
+        url: "https://fw-update.ubnt.com/api/firmware-latest?{{ _query }}"
         return_content: true
       register: firmware_api
 
     - name: Confirm a Linux build exists for this architecture
+      vars:
+        _platform: "{{ verify_platform_map[ansible_architecture] }}"
       ansible.builtin.assert:
         that:
-          - (firmware_api.json._embedded.firmware | selectattr('platform', 'equalto', 'linux-x64') | list | length) > 0
-        fail_msg: "No linux-x64 UniFi OS Server build was returned by the firmware API"
+          - >-
+            (firmware_api.json._embedded.firmware
+             | selectattr('platform', 'equalto', _platform) | list | length) > 0
+        fail_msg: "No {{ _platform }} UniFi OS Server build was returned by the firmware API"
         quiet: true

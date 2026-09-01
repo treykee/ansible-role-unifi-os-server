@@ -73,8 +73,29 @@ version, or bypass discovery entirely with `unifi_os_server_installer_url` or
 `unifi_os_server_installer_local_path`.
 
 Set `unifi_os_server_install_application: false` to install and verify the
-prerequisites only. This is what the `pipeline` Molecule scenario does, because
-an 800 MB installer that boots a rootful container cannot run inside CI.
+prerequisites only. This is what the Molecule scenarios do, because an 800 MB
+installer that boots a rootful container cannot run inside a test container.
+
+## Development
+
+Open the repo in the devcontainer; `postCreateCommand` links the role onto the
+Ansible roles path, installs the Python and collection dependencies, and runs a
+Podman preflight. Then:
+
+```console
+make converge    # one Debian 13 container, run the role
+make verify      # assertions against the live container
+make login       # shell into it
+make test        # full sequence, single container
+make test-all    # full sequence across Debian 13, Ubuntu 24.04, Rocky 9, Fedora 42
+make lint        # yamllint + ansible-lint
+make check       # offline validators, no containers or network needed
+```
+
+Scenarios use Molecule's ansible-native configuration — the `default` driver
+with `molecule/resources/playbooks/{create,destroy}.yml` and a Podman inventory
+under `molecule/<scenario>/inventory/`. Do not add `molecule-plugins`; the
+`driver:`/`platforms:` style it supports has been removed from Molecule.
 
 ## Dependencies
 
