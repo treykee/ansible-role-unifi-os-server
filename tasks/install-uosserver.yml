@@ -40,6 +40,11 @@
         - molecule-idempotence-notest
       ansible.builtin.command:
         cmd: "{{ _uos_temp_dir.path }}/unifi-os-server.bin {{ unifi_os_server_installer_args }}"
+        # The installer asks "You are about to install UniFi OS Server <ver>.
+        # Proceed? (y/N)" and aborts with "User cancelled operation" when stdin
+        # is empty, as it is under Ansible. Answer it. Any other prompt a future
+        # build adds still reads EOF and aborts, which the rescue below handles.
+        stdin: "{{ unifi_os_server_installer_stdin }}"
       environment:
         DEBIAN_FRONTEND: noninteractive
       register: _uos_installer_run
