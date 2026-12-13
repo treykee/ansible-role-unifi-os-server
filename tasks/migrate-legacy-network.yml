@@ -1,0 +1,121 @@
+---
+# Retire the legacy UniFi Network Server. Runs after the UniFi OS Server
+# installer has been downloaded and verified, and immediately before it runs, so
+# the legacy controller is only down for the install itself. Nothing is deleted.
+
+- name: Set the legacy archive run directory
+  ansible.builtin.set_fact:
+    _uos_legacy_run_dir: "{{ unifi_os_server_legacy_archive_dir }}/{{ ansible_date_time.iso8601_basic_short }}"
+    # Remembered so a failed install can put things back exactly as they were.
+    _uos_legacy_prior_state: >-
+      {{ dict(_uos_legacy_services_present | zip(
+           _uos_legacy_services_present
+           | map('regex_replace', '$', '.service')
+           | map('extract', ansible_facts.services) | list)) }}
+
+- name: Stop the legacy services
+  ansible.builtin.systemd:
+    name: "{{ legacy_service }}.service"
+    state: stopped
+  loop: "{{ _uos_legacy_services_present }}"
+  loop_control:
+    loop_var: legacy_service
+
+- name: Wait for the legacy ports to be released
+  ansible.builtin.wait_for:
+    port: "{{ legacy_port }}"
+    state: stopped
+    timeout: 120
+  loop: "{{ unifi_os_server_legacy_ports }}"
+  loop_control:
+    loop_var: legacy_port
+
+- name: Create the legacy archive run directory
+  ansible.builtin.file:
+    path: "{{ _uos_legacy_run_dir }}/unf"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Copy every .unf backup into the archive
+  ansible.builtin.copy:
+    src: "{{ backup_path }}"
+    dest: "{{ _uos_legacy_run_dir }}/unf/"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+  loop: >-
+    {{ ((_uos_legacy_all_backups.files | default([]) | map(attribute='path') | list)
+        + [_uos_legacy_backup]) | unique }}
+  loop_control:
+    loop_var: backup_path
+
+# Point at the one to restore, by name, so nobody has to work it out later.
+- name: Mark the backup to restore
+  ansible.builtin.file:
+    src: "unf/{{ _uos_legacy_backup | basename }}"
+    dest: "{{ _uos_legacy_run_dir }}/RESTORE-THIS.unf"
+    state: link
+
+# GNU tar rather than community.general.archive: it keeps numeric ownership,
+# ACLs and xattrs, and stores symlinks as symlinks. The services are stopped, so
+# MongoDB's files are consistent; any tar warning is treated as a failure.
+- name: Archive the legacy application, data, configuration and logs
+  ansible.builtin.command:
+    argv: >-
+      {{ ['tar', '--create', '--gzip', '--numeric-owner', '--acls', '--xattrs',
+          '--file', _uos_legacy_run_dir ~ '/legacy-network.tar.gz', '--directory', '/']
+         + (_uos_legacy_archive_paths | map('regex_replace', '^/', '') | list) }}
+    creates: "{{ _uos_legacy_run_dir }}/legacy-network.tar.gz"
+
+- name: Verify the archive reads back
+  ansible.builtin.command:
+    argv:
+      - tar
+      - --list
+      - --gzip
+      - --file
+      - "{{ _uos_legacy_run_dir }}/legacy-network.tar.gz"
+  register: _uos_legacy_tar_list
+  changed_when: false
+
+- name: Assert the archive holds every legacy path
+  ansible.builtin.assert:
+    that:
+      - (_uos_legacy_archive_paths | map('regex_replace', '^/', '') | difference(
+          _uos_legacy_tar_list.stdout_lines | map('regex_replace', '/$', '') | list)) | length == 0
+    fail_msg: >-
+      The archive is missing
+      {{ _uos_legacy_archive_paths | map('regex_replace', '^/', '')
+         | difference(_uos_legacy_tar_list.stdout_lines | map('regex_replace', '/$', '') | list) }}.
+    quiet: true
+
+- name: Record checksums for the archive
+  ansible.builtin.shell:
+    cmd: sha256sum legacy-network.tar.gz unf/*.unf > SHA256SUMS
+    chdir: "{{ _uos_legacy_run_dir }}"
+    creates: "{{ _uos_legacy_run_dir }}/SHA256SUMS"
+
+- name: Write the archive manifest
+  ansible.builtin.template:
+    src: legacy-migration-manifest.txt.j2
+    dest: "{{ _uos_legacy_run_dir }}/README.txt"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Disable the legacy services
+  when: (_uos_legacy_prior_state[legacy_service].status | default('')) == 'enabled'
+  ansible.builtin.systemd:
+    name: "{{ legacy_service }}.service"
+    enabled: false
+  loop: "{{ _uos_legacy_services_present }}"
+  loop_control:
+    loop_var: legacy_service
+
+- name: Mask the legacy UniFi Network unit
+  ansible.builtin.systemd:
+    name: "{{ unifi_os_server_legacy_services | first }}.service"
+    masked: true

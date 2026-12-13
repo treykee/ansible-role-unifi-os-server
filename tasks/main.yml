@@ -35,6 +35,10 @@
   when: unifi_os_server_install_application | bool
   ansible.builtin.include_tasks: "resolve-installer.yml"
 
+- name: Check whether a legacy UniFi Network Server should be migrated
+  when: unifi_os_server_install_application | bool
+  ansible.builtin.include_tasks: "migrate-preflight.yml"
+
 - name: Include pre-tasks
   ansible.builtin.include_tasks: "pre-tasks.yml"
 

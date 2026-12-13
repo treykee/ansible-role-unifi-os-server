@@ -41,6 +41,7 @@
   ansible.builtin.tempfile:
     state: directory
     prefix: uosserver
+    path: "{{ unifi_os_server_download_dir | default(omit, true) }}"
   register: _uos_temp_dir
 
 - name: Debug '_uos_temp_dir'

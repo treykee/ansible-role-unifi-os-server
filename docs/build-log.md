@@ -118,3 +118,41 @@ The configuration follows the current Molecule podman example and the published
 `platforms:` keys, checks that every `ansible.playbooks` target exists, and
 checks each scenario inventory declares hosts with a connection and an image.
 First real run is expected to shake out image tags and Podman-in-Podman details.
+
+## 2026-12-13 — Migration from the legacy UniFi Network Server
+
+Added an opt-in path (`unifi_os_server_migrate_legacy_network`) for replacing a
+self-hosted UniFi Network Server on the same machine, first needed for the
+Raspberry Pi controller running UniFi Network 9.3.45.
+
+### Decisions
+
+- **The role does not take the backup itself.** Producing a `.unf` from the
+  legacy application needs an authenticated API call, which would mean storing
+  controller credentials for an unattended pull. Instead the run is gated on a
+  `.unf` newer than 24 hours (auto-backup or a manual download dropped on the
+  host). The gate runs before anything changes.
+- **The restore stays manual.** UniFi OS Server's first-run setup (owner
+  account / UI.com sign-in) is interactive, and the restore has to happen in
+  Network after that. Restoring in the setup wizard was reported to force a
+  slower site-by-site migration, so the instructions say to skip it.
+- **Download before stop.** The installer is fetched and checksum-verified
+  before the legacy controller is stopped, so a slow or failed download never
+  leaves the network without a controller.
+- **Archive, never delete.** A full GNU tar of every legacy path (numeric
+  owners, ACLs, xattrs) taken with services stopped, read back and checked for
+  every path before the unit is masked. Logs are preserved this way because
+  UniFi OS has no way to import them.
+- **Mask, not just disable.** The legacy role is applied by its own pull; a
+  masked unit cannot be started by it, so it cannot steal 8080 back.
+- **Roll back on failure.** The stop/archive/install steps share a
+  block/rescue: any failure restores each legacy unit's prior enabled/active
+  state. No `MIGRATED` marker is written, so the next run retries.
+- **`/var/tmp` for the download.** Debian 13 and Raspberry Pi OS (trixie) mount
+  `/tmp` as tmpfs, too small for an ~800 MB installer on a small Pi.
+
+### Not verified
+
+Written and checked with the offline validators only; no Ansible or container
+runtime in the workspace. The first real run is the Pi itself, so take an SD
+card image first.

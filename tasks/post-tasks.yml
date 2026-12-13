@@ -37,3 +37,13 @@
     msg: >-
       UniFi OS Server {{ unifi_os_server_installed_version | default('') }} is available at
       https://{{ ansible_default_ipv4.address | default(ansible_fqdn) }}:{{ unifi_os_server_web_port }}/
+
+- name: Report the legacy UniFi Network migration
+  when: _uos_legacy_run_dir is defined
+  ansible.builtin.debug:
+    msg:
+      - "The legacy UniFi Network Server is stopped, disabled and masked. Nothing was deleted."
+      - "Archive: {{ _uos_legacy_run_dir }} (instructions in README.txt)"
+      - "Next: finish setup at https://{{ ansible_default_ipv4.address | default(ansible_fqdn) }}:{{
+          unifi_os_server_web_port }}/ WITHOUT restoring in the wizard, then in Network open
+          Settings > Control Plane > Backups > Restore and upload {{ _uos_legacy_run_dir }}/RESTORE-THIS.unf"

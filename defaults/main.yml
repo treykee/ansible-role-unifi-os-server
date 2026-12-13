@@ -16,6 +16,11 @@ unifi_os_server_installer_checksum: ""
 unifi_os_server_installer_args: ""
 unifi_os_server_api_url: https://fw-update.ubnt.com/api
 unifi_os_server_download_timeout: 900
+# Parent of the temporary directory the ~800 MB installer is downloaded to.
+# /var/tmp rather than /tmp, which is a RAM-backed tmpfs on Debian 13 and
+# Raspberry Pi OS and too small for the installer on a 2-4 GB machine. Empty
+# uses the system default.
+unifi_os_server_download_dir: /var/tmp
 unifi_os_server_verify_checksum: true
 
 # Installation behaviour
@@ -46,6 +51,73 @@ unifi_os_server_include_optional_ports: false
 # policy is not shipped by Ubiquiti.
 unifi_os_server_manage_selinux: true
 unifi_os_server_selinux_state: permissive
+
+# Migration from the legacy UniFi Network Server (the Java/MongoDB application,
+# installed from Ubiquiti's apt repository or by treykee.unifi_network).
+#
+# Off by default. When enabled and a legacy install is found, the role:
+#   1. refuses to continue unless a recent .unf backup exists on the host,
+#   2. downloads and verifies the UniFi OS Server installer first, so a failed
+#      download never leaves the controller down,
+#   3. stops the legacy services, archives every data/config/log path (with
+#      ownership, permissions, ACLs and xattrs) plus every .unf into a
+#      timestamped directory, then disables and masks the legacy unit,
+#   4. runs the installer, rolling the legacy services back if it fails.
+# Nothing legacy is deleted. The .unf is restored by hand in the new console;
+# see the README.
+unifi_os_server_migrate_legacy_network: false
+
+# Units stopped and disabled during migration, in this order, when present.
+# The first is also masked so nothing (including an old ansible-pull) can start
+# it again and steal the ports UniFi OS Server needs.
+unifi_os_server_legacy_services:
+  - unifi
+  - mongod
+
+# Paths archived when they exist. Symlinks are archived as links and their
+# targets are archived too. Covers the Debian package layout and the tarball
+# layout used by treykee.unifi_network (/opt/unifi -> /opt/unifi-<version>).
+unifi_os_server_legacy_paths:
+  - /usr/lib/unifi
+  - /var/lib/unifi
+  - /var/log/unifi
+  - /etc/default/unifi
+  - /etc/systemd/system/unifi.service
+  - /etc/systemd/system/unifi.service.d
+  - /lib/systemd/system/unifi.service
+  - /opt/unifi
+  - /var/opt/unifi
+  - /var/lib/mongodb
+  - /var/log/mongodb
+  - /etc/mongod.conf
+unifi_os_server_legacy_extra_paths: []
+
+# Where .unf backups are searched for (recursively). Auto-backups land in
+# '<data>/backup/autobackup'; manual downloads can be dropped in '<data>/backup'.
+unifi_os_server_legacy_backup_dirs:
+  - /var/lib/unifi/backup
+  - /usr/lib/unifi/data/backup
+  - /var/opt/unifi/data/backup
+  - /opt/unifi/data/backup
+
+# Or name one explicitly. Either way it must be newer than the age limit, so the
+# backup restored afterwards reflects the configuration being retired.
+unifi_os_server_legacy_backup_file: ""
+unifi_os_server_legacy_backup_max_age_hours: 24
+
+# Archive root. Each run writes '<root>/<UTC timestamp>/' and, once UniFi OS
+# Server installs successfully, '<root>/MIGRATED', which stops later runs (for
+# example a scheduled ansible-pull) from attempting the migration again.
+unifi_os_server_legacy_archive_dir: /var/backups/unifi-network-legacy
+
+# TCP ports that must be free before the installer runs.
+unifi_os_server_legacy_ports:
+  - 8080
+  - 8443
+  - 8843
+  - 8880
+  - 6789
+  - 27117
 
 # Documented minimums, asserted when 'unifi_os_server_assert_requirements'
 unifi_os_server_min_podman_version: "4.9.3"

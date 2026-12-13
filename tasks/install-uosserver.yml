@@ -23,20 +23,65 @@
     group: root
     mode: "0700"
 
-- name: Run the UniFi OS Server installer
-  tags:
-    - molecule-idempotence-notest
-  ansible.builtin.command:
-    cmd: "{{ _uos_temp_dir.path }}/unifi-os-server.bin {{ unifi_os_server_installer_args }}"
-  environment:
-    DEBIAN_FRONTEND: noninteractive
-  register: _uos_installer_run
-  changed_when: _uos_installer_run.rc == 0
+- name: Install UniFi OS Server
+  block:
+    # The installer is on disk and verified, so this is the earliest point the
+    # legacy controller can be stopped without risking a failed download leaving
+    # the network without one. Inside the block so that a failure part-way
+    # through the archive also rolls the legacy services back.
+    - name: Retire the legacy UniFi Network Server
+      when:
+        - _uos_legacy_migrate | default(false) | bool
+        - not ansible_check_mode
+      ansible.builtin.include_tasks: "migrate-legacy-network.yml"
 
-- name: Debug '_uos_installer_run'
-  ansible.builtin.debug:
-    var: _uos_installer_run
-    verbosity: 2
+    - name: Run the UniFi OS Server installer
+      tags:
+        - molecule-idempotence-notest
+      ansible.builtin.command:
+        cmd: "{{ _uos_temp_dir.path }}/unifi-os-server.bin {{ unifi_os_server_installer_args }}"
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      register: _uos_installer_run
+      changed_when: _uos_installer_run.rc == 0
 
-- name: Re-resolve UniFi OS Server install state
-  ansible.builtin.include_tasks: "resolve-install-state.yml"
+    - name: Debug '_uos_installer_run'
+      ansible.builtin.debug:
+        var: _uos_installer_run
+        verbosity: 2
+
+    - name: Re-resolve UniFi OS Server install state
+      ansible.builtin.include_tasks: "resolve-install-state.yml"
+
+    - name: Assert the installer produced a working install
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that:
+          - _uos_binary_path | length > 0
+        fail_msg: "The installer exited cleanly but no 'uosserver' command was found."
+        quiet: true
+
+  rescue:
+    - name: Roll back to the legacy UniFi Network Server
+      when: _uos_legacy_run_dir is defined
+      ansible.builtin.include_tasks: "rollback-legacy-network.yml"
+
+    - name: Fail after the installer error
+      ansible.builtin.fail:
+        msg: >-
+          The UniFi OS Server install failed:
+          {{ ansible_failed_result.stderr | default(ansible_failed_result.msg) | default('see above') }}
+          {{ ('The legacy controller has been restarted. Its archive is in ' ~ _uos_legacy_run_dir ~ '.')
+             if _uos_legacy_run_dir is defined else '' }}
+
+- name: Record the completed migration
+  when: _uos_legacy_run_dir is defined
+  ansible.builtin.copy:
+    dest: "{{ unifi_os_server_legacy_archive_dir }}/MIGRATED"
+    content: |
+      Migrated to UniFi OS Server {{ unifi_os_server_installed_version }} at {{ ansible_date_time.iso8601 }}.
+      Archive and restore instructions: {{ _uos_legacy_run_dir }}/README.txt
+      Remove this file only to make the role attempt the migration again.
+    owner: root
+    group: root
+    mode: "0600"

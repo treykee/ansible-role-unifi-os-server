@@ -135,6 +135,23 @@ access that a CI container will not grant, and the download is ~800 MB. The
 run there: platform asserts, prerequisite installation, install-state
 discovery, firmware API resolution, and firewall configuration.
 
+## Migrating from UniFi Network Server (added 2026-12-13)
+
+- Ubiquiti's own steps: back up the Network Server, **close it before
+  installing UniFi OS Server**, then install. The installer only auto-migrates
+  on macOS and Windows; on Linux the backup is restored by hand.
+- The `.unf` is restored in UniFi OS under Settings > Control Plane > Backups
+  after setup. Community write-ups recommend skipping the restore offered by the
+  setup wizard and restoring inside Network instead.
+- Devices informing to the same host on 8080 re-attach without `set-inform`.
+- The captive portal moves from 8843 to 8444.
+- A backup from a much older Network version has been reported to be rejected
+  as "incompatible or corrupted"; keep the legacy application current first.
+- Legacy layouts: Debian package — app `/usr/lib/unifi`, data
+  `/var/lib/unifi` (backups in `backup/autobackup`), logs `/var/log/unifi`;
+  `treykee.unifi_network` tarball — `/opt/unifi -> /opt/unifi-<ver>` (logs
+  inside it), data `/var/opt/unifi/data`.
+
 ## Sources
 
 - [Self-Hosting UniFi — Ubiquiti Help Center](https://help.ui.com/hc/en-us/articles/34210126298775-Self-Hosting-UniFi)
@@ -145,3 +162,5 @@ discovery, firmware API resolution, and firewall configuration.
 - [How to Install UniFi OS Server on Linux (2026) — FiskerTech](https://fiskertech.com/how-to-install-unifi-os-server-on-linux-2026/)
 - [Installing UniFi OS Server on the Raspberry Pi — Pi My Life Up](https://pimylifeup.com/raspberry-pi-unifi-os-server/)
 - [dgodibadze/UniFi_OS_Server install script](https://github.com/dgodibadze/UniFi_OS_Server)
+- [UniFi Backups and Migration — Ubiquiti Help Center](https://help.ui.com/hc/en-us/articles/360008976393)
+- [Migrate UniFi Legacy Network Server to UniFi OS Server — ITProExpert](https://itproexpert.com/migrate-unifi-legacy-network-server-to-unifi-server-os-self-hosted/)
