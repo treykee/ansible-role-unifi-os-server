@@ -16,6 +16,9 @@
     "--hostname=ansible-dev-container"
   ],
   "updateRemoteUserUID": true,
+  "mounts": [
+    "source=${localEnv:HOME}/.ssh,target=/mnt/host-ssh,type=bind,readonly"
+  ],
   "customizations": {
     "vscode": {
       "extensions": [

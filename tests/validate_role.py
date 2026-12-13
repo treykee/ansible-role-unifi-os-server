@@ -88,7 +88,7 @@ for u in unused: warnings.append(f"variable defined but never used: {u}")
 # molecule scenario sanity (ansible-native: no driver plugins, no platforms)
 MOLECULE_TOP = {"ansible","dependency","driver","lint","log","platforms","prerun",
                 "provisioner","role_name_check","scenario","shared_state","verifier"}
-REMOVED = {"driver","platforms"}
+REMOVED = {"platforms"}
 scenarios = [r for r in docs if r.startswith("molecule/") and r.endswith("molecule.yml")]
 if not scenarios: errors.append("no molecule scenarios found")
 for rel in sorted(scenarios):
@@ -99,6 +99,15 @@ for rel in sorted(scenarios):
         elif k in REMOVED:
             errors.append(f"{rel} '{k}' was removed by ansible-native molecule; "
                           "use the default driver with create/destroy playbooks")
+        elif k == "driver":
+            # The built-in 'default' (delegated) driver is still configurable:
+            # 'molecule login' reads its login_cmd_template. What ansible-native
+            # molecule dropped is the driver *plugins*, so reject only those.
+            dname = (cfg.get("driver") or {}).get("name", "default")
+            if dname != "default":
+                errors.append(f"{rel} driver plugin '{dname}' is not supported by "
+                              "ansible-native molecule; use the default driver "
+                              "with create/destroy playbooks")
         elif k == "lint": warnings.append(f"{rel} 'lint' is deprecated")
     for key, pb in (cfg.get("ansible", {}).get("playbooks") or {}).items():
         if not os.path.exists(os.path.normpath(os.path.join(sdir, pb))):

@@ -92,6 +92,36 @@ make lint        # yamllint + ansible-lint
 make check       # offline validators, no containers or network needed
 ```
 
+### SSH in the devcontainer
+
+Clones go out over SSH. `postCreateCommand` runs
+`.devcontainer/ssh-from-host.sh`, which mirrors the host's `~/.ssh` — mounted
+read-only at `/mnt/host-ssh`, so a container can never write back to it. The
+config is copied verbatim apart from `IdentityAgent`, repointed at the forwarded
+agent, and `known_hosts` is copied and extended with GitHub's host keys, each
+one checked against GitHub's published fingerprints before it is trusted. Git is
+then set to rewrite `https://github.com/` to `git@github.com:`, so an https
+remote or requirements entry is fetched over SSH without having to be respelled.
+
+No private key is copied or mounted. Keys stay in an SSH agent on the host —
+typically the one built into your preferred secrets manager — and only
+signatures ever cross into the container. A macOS agent socket cannot be
+bind-mounted either: a podman machine cannot connect to a unix socket shared in
+over virtiofs. The agent arrives through the Dev Containers extension's SSH
+agent forwarding, which forwards whichever agent the host's `SSH_AUTH_SOCK`
+names. On macOS that variable defaults to an empty launchd agent, so point it
+at your agent's socket before VS Code starts:
+
+```console
+launchctl setenv SSH_AUTH_SOCK "/path/to/your/agent.sock"
+```
+
+Your secrets manager documents its agent's socket path. Unlock it before the
+first clone: many agents list public keys while locked but sign only once
+unlocked, and may raise an approval prompt on the host. `postCreateCommand`
+prints the forwarded keys, so a container that came up without an agent says so
+instead of failing later at a clone.
+
 Scenarios use Molecule's ansible-native configuration — the `default` driver
 with `molecule/resources/playbooks/{create,destroy}.yml` and a Podman inventory
 under `molecule/<scenario>/inventory/`. Do not add `molecule-plugins`; the
