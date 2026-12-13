@@ -1,0 +1,31 @@
+---
+# The UniFi OS Server installer failed after the legacy controller was stopped.
+# Put the legacy services back the way they were so the network keeps a
+# controller. The archive and the partial UniFi OS Server install are left in
+# place for inspection; no MIGRATED marker is written, so the next run retries.
+
+- name: Stop a partially installed UniFi OS Server
+  ansible.builtin.systemd:
+    name: "{{ unifi_os_server_service_name }}.service"
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Unmask the legacy UniFi Network unit
+  ansible.builtin.systemd:
+    name: "{{ unifi_os_server_legacy_services | first }}.service"
+    masked: false
+
+- name: Restore the legacy services to their prior state
+  ansible.builtin.systemd:
+    name: "{{ legacy_service.key }}.service"
+    # Static/indirect units cannot be enabled or disabled; leave those alone.
+    enabled: >-
+      {{ (legacy_service.value.status | default('') == 'enabled')
+         if legacy_service.value.status | default('') in ['enabled', 'disabled'] else omit }}
+    state: "{{ (legacy_service.value.state | default('') == 'running') | ternary('started', 'stopped') }}"
+  # Dependencies (mongod) before the application that uses them.
+  loop: "{{ _uos_legacy_prior_state | dict2items | reverse | list }}"
+  loop_control:
+    loop_var: legacy_service
+    label: "{{ legacy_service.key }}"

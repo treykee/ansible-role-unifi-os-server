@@ -45,6 +45,7 @@ unifi_os_server_installer_checksum: ""
 unifi_os_server_installer_args: ""
 unifi_os_server_api_url: https://fw-update.ubnt.com/api
 unifi_os_server_verify_checksum: true
+unifi_os_server_download_dir: /var/tmp
 
 # Behaviour
 unifi_os_server_install_prerequisites: true
@@ -57,6 +58,16 @@ unifi_os_server_service_name: uosserver
 unifi_os_server_service_enabled: true
 unifi_os_server_service_state: started
 unifi_os_server_console_users: []
+
+# Migration from the legacy UniFi Network Server (see below)
+unifi_os_server_migrate_legacy_network: false
+unifi_os_server_legacy_services: [unifi, mongod]
+unifi_os_server_legacy_paths: [...]          # Debian package and tarball layouts
+unifi_os_server_legacy_extra_paths: []
+unifi_os_server_legacy_backup_dirs: [...]
+unifi_os_server_legacy_backup_file: ""
+unifi_os_server_legacy_backup_max_age_hours: 24
+unifi_os_server_legacy_archive_dir: /var/backups/unifi-network-legacy
 
 # Networking
 unifi_os_server_web_port: 11443
@@ -150,6 +161,62 @@ Pinning a release and granting an operator access to the `uosserver` CLI:
   roles:
     - treykee.unifi_os_server
 ```
+
+## Migrating from the legacy UniFi Network Server
+
+Set `unifi_os_server_migrate_legacy_network: true` to replace a self-hosted
+UniFi Network Server (the Java/MongoDB application, from Ubiquiti's apt
+repository or `treykee.unifi_network`) on the same host. Ubiquiti has no
+automatic migration on Linux, and the two cannot run side by side because they
+bind the same ports, so the role does the parts that can be automated and
+leaves the restore — which needs the new console's setup wizard — to you.
+
+```yaml
+unifi_os_server_migrate_legacy_network: true
+# Optional: name the backup instead of letting the role find the newest one.
+unifi_os_server_legacy_backup_file: /root/unifi-before-uos.unf
+```
+
+What a migrating run does, in order:
+
+1. **Preflight, changing nothing.** Finds the legacy unit, refuses to continue
+   without a `.unf` newer than `unifi_os_server_legacy_backup_max_age_hours`
+   (24), and checks there is room for an uncompressed copy of the legacy files
+   plus UniFi OS Server's own 10 GB.
+2. **Downloads and verifies the installer** while the legacy controller is
+   still running.
+3. **Stops** `unifi` (and `mongod` if present), waits for its ports to close,
+   and **archives** every legacy path — application, data and MongoDB, system
+   properties and keystore, units, and logs — with GNU tar, keeping numeric
+   owners, permissions, ACLs and xattrs. Every `.unf` on the host is copied
+   alongside, the gating one is linked as `RESTORE-THIS.unf`, and `SHA256SUMS`
+   and a `README.txt` with restore and rollback steps are written. The archive
+   is read back and checked before anything else happens.
+4. **Disables** the legacy units and **masks** `unifi.service`, so nothing —
+   an old ansible-pull included — can start it and take the ports back.
+5. **Runs the installer.** If it, or any step from 3 on, fails, the legacy
+   services are put back exactly as they were and the run fails.
+6. Writes `MIGRATED` in the archive root so later runs never repeat any of it.
+
+Nothing legacy is deleted. Archives land in
+`/var/backups/unifi-network-legacy/<timestamp>/`.
+
+Then, by hand:
+
+1. Open `https://<host>:11443/` and complete setup. **Do not restore in the
+   setup wizard** — continue without a backup and let Network install.
+2. In Network, **Settings > Control Plane > Backups > Restore**, and upload
+   `RESTORE-THIS.unf`. Network restarts when it finishes.
+3. Devices keep informing to the same host on 8080 and reconnect on their own.
+
+Things that do not carry over: the legacy log files (kept in the archive, but
+UniFi OS cannot import them), and statistics or client history beyond what the
+`.unf` contains — a settings-only auto-backup has none, so download one with
+history from the legacy console first if you want it. The captive portal moves
+from 8843 to 8444.
+
+Restore the backup into a Network version **at or above** the one that made it.
+Updating the legacy application before taking the backup keeps that gap small.
 
 ## Ports
 

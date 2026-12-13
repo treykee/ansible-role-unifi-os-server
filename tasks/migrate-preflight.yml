@@ -1,0 +1,200 @@
+---
+# Decide whether this run migrates a legacy UniFi Network Server, and refuse to
+# go further if it would and the host is not ready. Nothing here changes the
+# legacy install: every check that can fail runs before anything is stopped.
+
+- name: Get the legacy migration marker
+  ansible.builtin.stat:
+    path: "{{ unifi_os_server_legacy_archive_dir }}/MIGRATED"
+  register: _uos_legacy_marker
+
+- name: Set the legacy services present on this host
+  ansible.builtin.set_fact:
+    _uos_legacy_services_present: >-
+      {{ unifi_os_server_legacy_services
+         | select('in', (ansible_facts.services | default({})).keys()
+                        | map('regex_replace', '\.service$', '') | list)
+         | list }}
+
+- name: Set '_uos_legacy_migrate'
+  ansible.builtin.set_fact:
+    _uos_legacy_migrate: >-
+      {{ (unifi_os_server_migrate_legacy_network | bool)
+         and (unifi_os_server_install_application | bool)
+         and (unifi_os_server_legacy_services | first) in _uos_legacy_services_present
+         and not _uos_legacy_marker.stat.exists
+         and _uos_binary_path | length == 0 }}
+
+- name: Warn that a legacy install sits beside an existing UniFi OS Server
+  when:
+    - unifi_os_server_migrate_legacy_network | bool
+    - not _uos_legacy_marker.stat.exists
+    - _uos_binary_path | length > 0
+    - (unifi_os_server_legacy_services | first) in _uos_legacy_services_present
+  ansible.builtin.debug:
+    msg: >-
+      UniFi OS Server is already installed and a '{{ unifi_os_server_legacy_services | first }}'
+      unit is also present. The role only migrates before UniFi OS Server is first installed,
+      so it is leaving both alone. Stop and mask the legacy unit by hand if it is still running.
+
+- name: Prepare the legacy migration
+  when: _uos_legacy_migrate | bool
+  block:
+    # ---------------------------------------------------------------- backup
+    - name: Find recent .unf backups from the legacy application
+      when: unifi_os_server_legacy_backup_file | length == 0
+      ansible.builtin.find:
+        paths: "{{ unifi_os_server_legacy_backup_dirs }}"
+        patterns: "*.unf"
+        recurse: true
+        follow: true
+        age: "-{{ unifi_os_server_legacy_backup_max_age_hours }}h"
+      register: _uos_legacy_recent_backups
+
+    - name: Get the explicitly named .unf backup
+      when: unifi_os_server_legacy_backup_file | length > 0
+      ansible.builtin.stat:
+        path: "{{ unifi_os_server_legacy_backup_file }}"
+      register: _uos_legacy_named_backup
+
+    - name: Set '_uos_legacy_backup'
+      ansible.builtin.set_fact:
+        _uos_legacy_backup: >-
+          {{ (_uos_legacy_named_backup.stat.path | default(''))
+             if (unifi_os_server_legacy_backup_file | length > 0)
+             else ((_uos_legacy_recent_backups.files | default([]) | sort(attribute='mtime')
+                    | map(attribute='path') | list | last) | default('', true)) }}
+        _uos_legacy_backup_age_hours: >-
+          {{ (((ansible_date_time.epoch | int) - (_uos_legacy_named_backup.stat.mtime | default(0) | int)) / 3600)
+             | round(1)
+             if (unifi_os_server_legacy_backup_file | length > 0) else 0 }}
+
+    - name: Assert a recent .unf backup exists
+      ansible.builtin.assert:
+        that:
+          - _uos_legacy_backup | length > 0
+          - (_uos_legacy_named_backup.stat.exists | default(true)) | bool
+          - (_uos_legacy_backup_age_hours | float) <= (unifi_os_server_legacy_backup_max_age_hours | float)
+        fail_msg: >-
+          Refusing to migrate: no UniFi Network backup (.unf) newer than
+          {{ unifi_os_server_legacy_backup_max_age_hours }} hours was found
+          {{ ('at ' ~ unifi_os_server_legacy_backup_file) if unifi_os_server_legacy_backup_file | length > 0
+             else ('under ' ~ (unifi_os_server_legacy_backup_dirs | join(', '))) }}.
+          That file is what gets restored into UniFi OS Server. In the legacy console, go to
+          Settings > System > Backups and download a backup (or run an auto-backup now), copy
+          it onto this host, and set 'unifi_os_server_legacy_backup_file' to its path.
+          The legacy application has not been touched.
+        success_msg: "Will migrate using {{ _uos_legacy_backup }}."
+        quiet: true
+
+    - name: Find every .unf on the host to keep in the archive
+      ansible.builtin.find:
+        paths: "{{ unifi_os_server_legacy_backup_dirs }}"
+        patterns: "*.unf"
+        recurse: true
+        follow: true
+      register: _uos_legacy_all_backups
+
+    # ----------------------------------------------------------------- paths
+    - name: Get the legacy paths
+      ansible.builtin.stat:
+        path: "{{ path }}"
+        follow: false
+      loop: "{{ (unifi_os_server_legacy_paths + unifi_os_server_legacy_extra_paths) | unique }}"
+      loop_control:
+        loop_var: path
+      register: _uos_legacy_path_status
+
+    - name: Find versioned tarball installs under /opt
+      ansible.builtin.find:
+        paths: /opt
+        patterns: "unifi-*"
+        file_type: directory
+      register: _uos_legacy_opt_versions
+
+    - name: Set '_uos_legacy_archive_paths'
+      vars:
+        _existing: "{{ _uos_legacy_path_status.results | selectattr('stat.exists') | map(attribute='stat') | list }}"
+        _links: "{{ _existing | selectattr('islnk') | map(attribute='lnk_source') | list }}"
+        _backups: "{{ [_uos_legacy_backup] if unifi_os_server_legacy_backup_file | length > 0 else [] }}"
+      ansible.builtin.set_fact:
+        _uos_legacy_archive_paths: >-
+          {{ ((_existing | map(attribute='path') | list)
+              + _links
+              + (_uos_legacy_opt_versions.files | map(attribute='path') | list)
+              + _backups)
+             | unique | sort }}
+
+    - name: Assert there is something to archive
+      ansible.builtin.assert:
+        that:
+          - _uos_legacy_archive_paths | length > 0
+        fail_msg: >-
+          A '{{ unifi_os_server_legacy_services | first }}' unit exists but none of the legacy paths do.
+          Add the install's data and log locations to 'unifi_os_server_legacy_extra_paths'.
+        quiet: true
+
+    # ----------------------------------------------------------------- space
+    - name: Create the legacy archive root
+      ansible.builtin.file:
+        path: "{{ unifi_os_server_legacy_archive_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Measure the legacy paths
+      ansible.builtin.command:
+        argv: "{{ ['du', '--summarize', '--bytes', '--total'] + _uos_legacy_archive_paths }}"
+      register: _uos_legacy_du
+      changed_when: false
+      check_mode: false
+
+    - name: Measure free space where the archive will be written
+      ansible.builtin.command:
+        argv:
+          - df
+          - --output=avail
+          - --block-size=1
+          - "{{ unifi_os_server_legacy_archive_dir }}"
+      register: _uos_legacy_df
+      changed_when: false
+      check_mode: false
+
+    # The archive is compressed, but MongoDB files can be poorly compressible;
+    # budget for the uncompressed size plus UniFi OS Server's own minimum.
+    - name: Assert there is room for the archive and UniFi OS Server
+      vars:
+        _need: "{{ (_uos_legacy_du.stdout_lines | last).split() | first | int }}"
+        _have: "{{ _uos_legacy_df.stdout_lines | last | trim | int }}"
+        _floor: "{{ unifi_os_server_min_disk_gb | int * 1024 * 1024 * 1024 }}"
+      ansible.builtin.assert:
+        that:
+          - (_have | int) >= (_need | int) + (_floor | int)
+        fail_msg: >-
+          Archiving the legacy install needs up to {{ (_need | int / 1048576) | round(0) | int }} MB
+          and UniFi OS Server needs {{ unifi_os_server_min_disk_gb }} GB, but only
+          {{ (_have | int / 1048576) | round(0) | int }} MB is free under
+          {{ unifi_os_server_legacy_archive_dir }}. Free space, or point
+          'unifi_os_server_legacy_archive_dir' at a larger disk. Nothing has been changed.
+        quiet: true
+
+    - name: Get the legacy application version
+      ansible.builtin.command:
+        argv:
+          - dpkg-query
+          - --showformat=${Version}
+          - --show
+          - unifi
+      register: _uos_legacy_pkg_version
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Report the planned migration
+      ansible.builtin.debug:
+        msg:
+          backup_to_restore: "{{ _uos_legacy_backup }}"
+          services_to_stop: "{{ _uos_legacy_services_present }}"
+          paths_to_archive: "{{ _uos_legacy_archive_paths }}"
+          legacy_package_version: "{{ _uos_legacy_pkg_version.stdout | default('') }}"

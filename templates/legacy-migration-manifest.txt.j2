@@ -1,0 +1,61 @@
+{{ ansible_managed | comment }}
+Legacy UniFi Network Server archive
+===================================
+
+Host:            {{ ansible_fqdn }} ({{ ansible_default_ipv4.address | default('unknown address') }})
+Archived:        {{ ansible_date_time.iso8601 }}
+Legacy package:  {{ _uos_legacy_pkg_version.stdout | default('', true) or 'not a Debian package install' }}
+UniFi OS Server: {{ _uos_target_version | default('', true) or 'see uosserver version' }}
+
+Contents
+--------
+legacy-network.tar.gz  Every legacy path below, with numeric owners, permissions,
+                       ACLs and xattrs. Taken with the services stopped.
+unf/                   Every .unf backup found on the host.
+RESTORE-THIS.unf       The backup this migration was gated on
+                       ({{ _uos_legacy_backup }}).
+SHA256SUMS             Checksums of the above.
+
+Archived paths:
+{% for p in _uos_legacy_archive_paths %}
+  {{ p }}
+{% endfor %}
+
+Services and their state before migration:
+{% for name, svc in _uos_legacy_prior_state.items() %}
+  {{ name }}.service  state={{ svc.state | default('unknown') }}  status={{ svc.status | default('unknown') }}
+{% endfor %}
+
+Nothing above was deleted. The units were stopped, disabled, and
+'{{ unifi_os_server_legacy_services | first }}.service' was masked.
+
+Restoring the configuration into UniFi OS Server
+------------------------------------------------
+1. Copy RESTORE-THIS.unf to the computer you will use the browser on.
+2. Open https://{{ ansible_default_ipv4.address | default(ansible_fqdn) }}:{{ unifi_os_server_web_port }}/ and finish the
+   UniFi OS setup. Do NOT restore a backup in the setup wizard; continue
+   without one, then let the Network application install.
+3. In Network, open Settings > Control Plane > Backups, choose Restore, and
+   upload RESTORE-THIS.unf. The application restarts when the restore is done.
+4. Devices keep informing to this host on port 8080 and reconnect on their own.
+
+Logs and other files in the archive are for reference; UniFi OS Server cannot
+import them. Extract one with, for example:
+  tar --extract --gzip --file legacy-network.tar.gz --directory /tmp/legacy var/log/unifi
+
+Rolling back to the legacy controller
+-------------------------------------
+  sudo systemctl disable --now {{ unifi_os_server_service_name }}.service
+  sudo systemctl unmask {{ unifi_os_server_legacy_services | first }}.service
+{% for name, svc in _uos_legacy_prior_state.items() | reverse %}
+{% if svc.status | default('') == 'enabled' %}
+  sudo systemctl enable --now {{ name }}.service
+{% elif svc.state | default('') == 'running' %}
+  sudo systemctl start {{ name }}.service
+{% endif %}
+{% endfor %}
+
+The legacy files were never removed, so no extraction is needed to roll back.
+Set 'unifi_os_server_migrate_legacy_network: false' (or remove the MIGRATED
+marker in {{ unifi_os_server_legacy_archive_dir }}) first if ansible-pull still
+manages this host.
