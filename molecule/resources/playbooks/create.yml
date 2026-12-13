@@ -26,6 +26,12 @@
         log_driver: "{{ hostvars[item]['container_log_driver'] | default('json-file') }}"
         state: started
       register: _molecule_containers
+      # A systemd container occasionally exits 255 with an empty log the first
+      # time it starts on a CI runner. Starting it again succeeds, so retry
+      # before reporting a failure.
+      until: _molecule_containers.container.State.Running | default(false)
+      retries: 3
+      delay: 5
       loop: "{{ groups['molecule'] }}"
 
     - name: Report containers that failed to start
