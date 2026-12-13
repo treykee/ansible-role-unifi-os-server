@@ -43,6 +43,7 @@ unifi_os_server_installer_local_path: ""
 unifi_os_server_installer_url: ""
 unifi_os_server_installer_checksum: ""
 unifi_os_server_installer_args: ""
+unifi_os_server_installer_stdin: "y"   # answers the installer's Proceed? prompt
 unifi_os_server_api_url: https://fw-update.ubnt.com/api
 unifi_os_server_verify_checksum: true
 unifi_os_server_download_dir: /var/tmp

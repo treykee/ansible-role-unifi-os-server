@@ -14,6 +14,8 @@ unifi_os_server_installer_local_path: ""
 unifi_os_server_installer_url: ""
 unifi_os_server_installer_checksum: ""
 unifi_os_server_installer_args: ""
+# Fed to the installer on stdin to answer its "Proceed? (y/N)" confirmation.
+unifi_os_server_installer_stdin: "y"
 unifi_os_server_api_url: https://fw-update.ubnt.com/api
 unifi_os_server_download_timeout: 900
 # Parent of the temporary directory the ~800 MB installer is downloaded to.
