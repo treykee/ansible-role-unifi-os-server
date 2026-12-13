@@ -6,6 +6,15 @@
   failed_when: false
   register: _molecule_container_log
 
+# systemd exits before logging when it cannot set itself up; starting the
+# container attached shows what it printed on the way out.
+- name: Start the container attached to capture its output
+  ansible.builtin.command:
+    cmd: "timeout 20 podman start --attach {{ item.container.Name }}"
+  changed_when: false
+  failed_when: false
+  register: _molecule_container_attach
+
 - name: Fail with the container log
   ansible.builtin.fail:
     msg: |
@@ -14,3 +23,6 @@
       Running:   {{ item.container.State.Running }}
       Log:
       {{ _molecule_container_log.stdout | default('no log available') }}
+      Attached start (rc={{ _molecule_container_attach.rc | default('') }}):
+      {{ _molecule_container_attach.stdout | default('') }}
+      {{ _molecule_container_attach.stderr | default('') }}
