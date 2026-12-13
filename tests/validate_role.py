@@ -30,17 +30,39 @@ for p in sorted(yml_files):
         continue
 
 # jinja syntax across all scalar strings
+# ansible-core <= 2.16 (what Ubuntu 24.04 and Debian 13 install from apt) doubles
+# every backslash inside a Jinja expression before rendering it, so a regex like
+# '[0-9]+\\.[0-9]+' silently stops matching there while passing on newer cores.
+# Conditionals are wrapped in an expression and get the same treatment. Write a
+# literal dot as '[.]' instead.
+JINJA_SPAN = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
+CONDITIONAL_KEYS = {"when", "that", "changed_when", "failed_when", "until"}
+def check_backslashes(text, rel, where):
+    spans = JINJA_SPAN.findall(text) if ("{{" in text or "{%" in text) else []
+    if where.rsplit(".", 1)[-1].split("[")[0] in CONDITIONAL_KEYS:
+        spans.append(text)
+    for span in spans:
+        if "\\" in span:
+            errors.append(f"{rel} {where} backslash inside a Jinja expression breaks on "
+                          f"ansible-core 2.16; use a character class such as '[.]' -> {span[:90]!r}")
+
 def walk(node, rel, path="$"):
     if isinstance(node, dict):
         for k, v in node.items(): walk(v, rel, f"{path}.{k}")
     elif isinstance(node, list):
         for i, v in enumerate(node): walk(v, rel, f"{path}[{i}]")
-    elif isinstance(node, str) and ("{{" in node or "{%" in node):
-        try: env.parse(node)
-        except TemplateSyntaxError as e: errors.append(f"{rel} {path} Jinja error: {e} -> {node[:90]!r}")
+    elif isinstance(node, str):
+        check_backslashes(node, rel, path)
+        if "{{" in node or "{%" in node:
+            try: env.parse(node)
+            except TemplateSyntaxError as e: errors.append(f"{rel} {path} Jinja error: {e} -> {node[:90]!r}")
 for rel, d in docs.items(): walk(d, rel)
 
 for p in glob.glob(os.path.join(ROOT, "templates", "*.j2")):
+    for span in JINJA_SPAN.findall(open(p, encoding="utf-8").read()):
+        if "\\" in span:
+            errors.append(f"templates/{os.path.basename(p)} backslash inside a Jinja expression "
+                          f"breaks on ansible-core 2.16 -> {span[:90]!r}")
     try: env.parse(open(p, encoding="utf-8").read())
     except TemplateSyntaxError as e: errors.append(f"templates/{os.path.basename(p)} Jinja error: {e}")
 
