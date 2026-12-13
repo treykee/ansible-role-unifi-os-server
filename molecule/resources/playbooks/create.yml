@@ -12,6 +12,13 @@
         image: "{{ hostvars[item]['container_image'] }}"
         command: "{{ hostvars[item]['container_command'] | default('sleep 1d') }}"
         systemd: "{{ hostvars[item]['container_systemd'] | default(false) }}"
+        # Nested-container images (the ansible-dev-tools devcontainer among
+        # them) ship a /etc/containers/containers.conf that pins every
+        # namespace to "host". Podman then rejects 'hostname' with "cannot set
+        # hostname when running in the host UTS namespace". Ask for the private
+        # UTS namespace explicitly so the scenario does not depend on whatever
+        # containers.conf the host happens to have.
+        uts: "{{ hostvars[item]['container_uts'] | default('private') }}"
         privileged: "{{ hostvars[item]['container_privileged'] | default(false) }}"
         capabilities: "{{ hostvars[item]['container_capabilities'] | default(omit) }}"
         volumes: "{{ hostvars[item]['container_volumes'] | default(omit) }}"

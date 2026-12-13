@@ -1,7 +1,11 @@
 ---
 redhat_packages:
   - ca-certificates
-  - curl
+  # RHEL 9 and its rebuilds ship 'curl-minimal', which conflicts with the full
+  # 'curl' package. Requesting the command rather than the package name lets
+  # dnf satisfy this with whichever curl is already installed instead of
+  # erasing a base package.
+  - /usr/bin/curl
   - podman
   - shadow-utils
   - slirp4netns

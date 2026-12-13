@@ -9,15 +9,11 @@
     state: "{{ unifi_os_server_selinux_state }}"
 
 - name: Get firewalld status
-  tags:
-    - molecule-idempotence-notest
   ansible.builtin.stat:
     path: /usr/sbin/firewalld
   register: _uos_firewalld_status
 
 - name: Get ufw status
-  tags:
-    - molecule-idempotence-notest
   ansible.builtin.stat:
     path: /usr/sbin/ufw
   register: _uos_ufw_status

@@ -19,6 +19,17 @@ ansible:
     converge: ../resources/playbooks/converge.yml
     verify: ../resources/playbooks/verify.yml
 
+# 'molecule login' defaults to an ssh command template, which cannot work for
+# instances reached over containers.podman.podman - it would interpolate an
+# {address}/{user}/{port} that no such host has. Point it at podman exec
+# instead; {instance} is the inventory host name, which is also the container
+# name created by resources/playbooks/create.yml.
+driver:
+  name: default
+  options:
+    login_cmd_template: >-
+      podman exec -it -e COLUMNS={columns} -e LINES={lines} {instance} bash
+
 dependency:
   name: galaxy
   options:

@@ -10,6 +10,10 @@ set -euo pipefail
 WORKSPACE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${WORKSPACE}"
 
+# Mirror the host's SSH identity so that clones - the role's own remote, and
+# anything Molecule or a requirements file reaches for - go out over SSH.
+bash "${WORKSPACE}/.devcontainer/ssh-from-host.sh"
+
 role_fqn() {
   python3 - "$1" <<'PY'
 import sys, yaml
