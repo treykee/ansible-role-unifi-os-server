@@ -2,8 +2,8 @@
 # Give the container the host's SSH identity, and make git clone with it.
 #
 # The host keeps no private keys on disk. Its ~/.ssh/config points IdentityAgent
-# at the 1Password agent socket under ~/Library/Group Containers, and every key
-# lives in 1Password. Two consequences shape this script:
+# at the SSH agent of a secrets manager, which holds every key. Two consequences
+# shape this script:
 #
 #   * That socket cannot be bind-mounted in. The runtime here is a podman
 #     machine, and a macOS unix socket shared into the VM over virtiofs is not
@@ -12,7 +12,7 @@
 #     Dev Containers extension performs, which relays over its own connection
 #     rather than the filesystem and leaves SSH_AUTH_SOCK pointing at a socket
 #     it owns. That forwarding picks up whatever agent the *host* SSH_AUTH_SOCK
-#     names, which on this host must be the 1Password socket rather than the
+#     names, which must be the secrets manager's agent socket rather than the
 #     empty launchd agent macOS provides by default.
 #   * The host's IdentityAgent path is meaningless under Linux. Every other
 #     directive in ~/.ssh/config is mirrored verbatim; only IdentityAgent is
@@ -114,8 +114,8 @@ check_agent() {
   if ! ssh-add -l >/dev/null 2>&1; then
     warn "no forwarded SSH agent with identities is reachable in this container."
     warn "Cloning over SSH will fail until the host exports SSH_AUTH_SOCK to the"
-    warn "1Password agent *before* VS Code starts:"
-    warn "  launchctl setenv SSH_AUTH_SOCK \"\${HOME}/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock\""
+    warn "socket of your SSH agent *before* VS Code starts:"
+    warn "  launchctl setenv SSH_AUTH_SOCK \"/path/to/your/agent.sock\""
     warn "then fully quit and reopen VS Code and rebuild this container."
     return
   fi
@@ -129,8 +129,8 @@ check_agent() {
   *"successfully authenticated"*) echo "  ${reply}" ;;
   *"communication with agent failed"* | *"agent refused operation"*)
     warn "the agent holds the keys but would not sign: ${reply}"
-    warn "1Password lists public keys while locked and only signs once unlocked."
-    warn "Unlock 1Password on the host - the first clone raises an approval prompt there."
+    warn "Many agents list public keys while locked and only sign once unlocked."
+    warn "Unlock your secrets manager on the host and approve any prompt it raises."
     ;;
   *) warn "github.com did not authenticate this agent: ${reply}" ;;
   esac
