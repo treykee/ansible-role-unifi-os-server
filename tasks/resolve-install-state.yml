@@ -37,7 +37,7 @@
       ansible.builtin.set_fact:
         unifi_os_server_installed_version: >-
           {{ _uos_version_check.stdout | default('')
-             | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+') | default('', true) }}
+             | regex_search('[0-9]+[.][0-9]+[.][0-9]+') | default('', true) }}
 
     - name: Debug UniFi OS Server install state
       ansible.builtin.debug:

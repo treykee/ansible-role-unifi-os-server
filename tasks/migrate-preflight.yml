@@ -13,7 +13,7 @@
     _uos_legacy_services_present: >-
       {{ unifi_os_server_legacy_services
          | select('in', (ansible_facts.services | default({})).keys()
-                        | map('regex_replace', '\.service$', '') | list)
+                        | map('regex_replace', '[.]service$', '') | list)
          | list }}
 
 - name: Set '_uos_legacy_migrate'

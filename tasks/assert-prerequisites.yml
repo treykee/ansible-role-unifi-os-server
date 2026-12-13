@@ -11,7 +11,7 @@
   ansible.builtin.set_fact:
     unifi_os_server_podman_version: >-
       {{ _uos_podman_check.stdout | default('')
-         | regex_search('[0-9]+\\.[0-9]+(\\.[0-9]+)?') | default('0.0.0', true) }}
+         | regex_search('[0-9]+[.][0-9]+([.][0-9]+)?') | default('0.0.0', true) }}
 
 - name: Assert podman meets the documented minimum
   ansible.builtin.assert:
@@ -38,7 +38,7 @@
   when: _uos_glibc_check.rc == 0
   ansible.builtin.assert:
     that:
-      - (_uos_glibc_check.stdout | regex_search('[0-9]+\\.[0-9]+')) is version(unifi_os_server_min_glibc_version, 'ge')
+      - (_uos_glibc_check.stdout | regex_search('[0-9]+[.][0-9]+')) is version(unifi_os_server_min_glibc_version, 'ge')
     fail_msg: >-
       UniFi OS Server requires glibc {{ unifi_os_server_min_glibc_version }} or later.
       Found '{{ _uos_glibc_check.stdout | trim }}'.

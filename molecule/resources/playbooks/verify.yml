@@ -20,7 +20,7 @@
     - name: Confirm podman meets the UniFi OS Server minimum
       ansible.builtin.assert:
         that:
-          - (podman_version.stdout | regex_search('[0-9]+\\.[0-9]+(\\.[0-9]+)?')) is version('4.9.3', 'ge')
+          - (podman_version.stdout | regex_search('[0-9]+[.][0-9]+([.][0-9]+)?')) is version('4.9.3', 'ge')
         fail_msg: "podman {{ podman_version.stdout }} is older than the UniFi OS Server minimum of 4.9.3"
         quiet: true
 
