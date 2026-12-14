@@ -66,6 +66,14 @@ jobs:
       - name: Install Ansible collection dependencies.
         run: ansible-galaxy collection install -r requirements.yml
 
+      # Each systemd test container takes inotify instances; the runner's
+      # default of 128 runs out with four of them, and the last to start exits
+      # 255 with an empty log.
+      - name: Raise inotify limits for systemd containers.
+        run: |
+          sudo sysctl -w fs.inotify.max_user_instances=8192
+          sudo sysctl -w fs.inotify.max_user_watches=524288
+
       - name: Run Molecule tests.
         run: molecule test -s pipeline
         env:
