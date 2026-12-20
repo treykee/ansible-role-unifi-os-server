@@ -219,6 +219,30 @@ from 8843 to 8444.
 Restore the backup into a Network version **at or above** the one that made it.
 Updating the legacy application before taking the backup keeps that gap small.
 
+### Purging the legacy install afterwards
+
+Once UniFi OS Server is running with the restored configuration, set
+`unifi_os_server_purge_legacy_network: true` (once, e.g. with `-e`) to remove
+the retired controller so nothing can conflict with it later. Before removing
+anything the role checks that:
+
+- the migration finished (`MIGRATED` exists),
+- UniFi OS Server is installed and running and the legacy unit is not,
+- the migration archive passes its `SHA256SUMS`, and
+- every path about to be deleted is inside `legacy-network.tar.gz`.
+
+It then purges the `unifi` package, deletes the legacy application, data, log
+and configuration paths, removes Ubiquiti's apt repository and key, and writes
+`PURGED` so it never runs again. It warns about any cron job or timer that
+still runs the old `ansible-pull-unifi-network-server`.
+
+What it keeps: the archive directory (`/var/backups/unifi-network-legacy/`),
+the mask on `unifi.service` (so a reinstalled package cannot start and take
+the ports), and MongoDB unless `unifi_os_server_purge_legacy_mongodb: true` —
+the host may use it for something else. Java and other dependencies stay
+unless `unifi_os_server_legacy_purge_autoremove: true`, which also removes any
+unrelated orphaned packages.
+
 ## Ports
 
 The role opens the required ports listed in `vars/main.yml`. Set

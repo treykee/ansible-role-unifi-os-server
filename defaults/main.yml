@@ -121,6 +121,47 @@ unifi_os_server_legacy_ports:
   - 6789
   - 27117
 
+# Purging the retired legacy UniFi Network Server, after a migration.
+#
+# Off by default, and irreversible except from the migration archive. When
+# enabled the role refuses to act unless: the migration finished (the MIGRATED
+# marker exists), UniFi OS Server is installed and running, the legacy unit is
+# not running, and the migration archive passes its SHA256SUMS check and holds
+# every path about to be deleted. Then it purges the legacy packages, deletes
+# the legacy paths, removes Ubiquiti's apt repository, and writes a PURGED
+# marker so later runs skip it. The archive directory is never touched, and the
+# masked 'unifi' unit stays masked so a reinstall cannot take the ports back.
+unifi_os_server_purge_legacy_network: false
+
+# Debian packages purged (only those actually installed).
+unifi_os_server_legacy_packages:
+  - unifi
+
+# MongoDB is left alone unless this is true: the host may use it for something
+# else. When true, these packages, paths and apt repositories go as well.
+unifi_os_server_purge_legacy_mongodb: false
+unifi_os_server_legacy_mongodb_packages:
+  - mongodb-org
+  - mongodb-org-server
+  - mongodb-org-shell
+  - mongodb-org-mongos
+  - mongodb-org-tools
+  - mongodb-org-database
+  - mongodb-org-database-tools-extra
+  - mongodb-database-tools
+  - mongodb-mongosh
+  - mongodb-server
+  - mongodb-server-core
+  - mongodb-clients
+unifi_os_server_legacy_mongodb_paths:
+  - /var/lib/mongodb
+  - /var/log/mongodb
+  - /etc/mongod.conf
+
+# Also remove packages that only the purged ones needed (Java, typically).
+# Off by default: apt autoremove also takes any unrelated orphans on the host.
+unifi_os_server_legacy_purge_autoremove: false
+
 # Documented minimums, asserted when 'unifi_os_server_assert_requirements'
 unifi_os_server_min_podman_version: "4.9.3"
 unifi_os_server_min_slirp4netns_version: "1.2"

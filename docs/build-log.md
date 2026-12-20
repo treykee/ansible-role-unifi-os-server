@@ -156,3 +156,30 @@ Raspberry Pi controller running UniFi Network 9.3.45.
 Written and checked with the offline validators only; no Ansible or container
 runtime in the workspace. The first real run is the Pi itself, so take an SD
 card image first.
+
+## 2026-12-20 — Purging the legacy install
+
+Added `unifi_os_server_purge_legacy_network` to remove the retired UniFi
+Network Server once the migration has proved itself.
+
+### Decisions
+
+- **Prove the way back before deleting.** The archive is the only rollback
+  after a purge, so the role re-verifies `SHA256SUMS`, lists the tarball, and
+  refuses unless every path it would delete is in it. It also requires
+  `MIGRATED`, a running UniFi OS Server and a stopped legacy unit.
+- **Keep the mask.** The masked `unifi.service` is a `/dev/null` symlink at one
+  of the archived unit paths; it is skipped, so a reinstalled package can never
+  start and take 8080/8443 back.
+- **MongoDB and autoremove are separate opt-ins.** Either can remove things
+  other software on the host depends on.
+- **Remove the apt repository**, so `apt upgrade` never tries to reach
+  Ubiquiti's legacy repo again; keys matched by name (`*unifi*`, `*ubiquiti*`,
+  `*ubnt*`).
+- **One-shot.** `PURGED` lists what was removed and stops later runs.
+
+### Not verified
+
+Molecule has no legacy install to purge; the selection and coverage
+expressions were exercised by hand against the archive layouts. The Pi is the
+first real run.
