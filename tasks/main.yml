@@ -63,3 +63,7 @@
 
 - name: Include post-tasks
   ansible.builtin.include_tasks: "post-tasks.yml"
+
+- name: Purge the retired legacy UniFi Network Server
+  when: unifi_os_server_purge_legacy_network | bool
+  ansible.builtin.include_tasks: "purge-legacy-network.yml"

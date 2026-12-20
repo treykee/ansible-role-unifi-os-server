@@ -1,0 +1,260 @@
+---
+# Remove the legacy UniFi Network Server for good, after a completed migration.
+# Every check runs before anything is removed; the migration archive is the
+# only way back afterwards, so the role proves it is intact and complete first.
+
+- name: Get the legacy purge marker
+  ansible.builtin.stat:
+    path: "{{ unifi_os_server_legacy_archive_dir }}/PURGED"
+  register: _uos_purge_marker
+
+- name: Purge the legacy UniFi Network Server
+  when: not _uos_purge_marker.stat.exists
+  block:
+    # ------------------------------------------------------------ preflight
+    - name: Get the migration marker
+      ansible.builtin.stat:
+        path: "{{ unifi_os_server_legacy_archive_dir }}/MIGRATED"
+      register: _uos_purge_migrated
+
+    - name: Assert the migration finished
+      ansible.builtin.assert:
+        that:
+          - _uos_purge_migrated.stat.exists
+        fail_msg: >-
+          Refusing to purge: {{ unifi_os_server_legacy_archive_dir }}/MIGRATED does not exist,
+          so this host was never migrated by this role and there is no archive to fall back
+          on. Nothing was removed.
+        quiet: true
+
+    - name: Refresh service facts
+      ansible.builtin.service_facts:
+
+    - name: Assert UniFi OS Server is running and the legacy unit is not
+      vars:
+        _uos_svc: "{{ ansible_facts.services[unifi_os_server_service_name ~ '.service'] | default({}) }}"
+        _legacy_unit: "{{ (unifi_os_server_legacy_services | first) ~ '.service' }}"
+        _legacy_svc: "{{ ansible_facts.services[_legacy_unit] | default({}) }}"
+      ansible.builtin.assert:
+        that:
+          - _uos_binary_path | length > 0
+          - (_uos_svc.state | default('')) == 'running'
+          - (_legacy_svc.state | default('stopped')) != 'running'
+        fail_msg: >-
+          Refusing to purge: UniFi OS Server must be installed and running
+          ({{ unifi_os_server_service_name }}: {{ _uos_svc.state | default('not found') }}) and the
+          legacy unit stopped ({{ unifi_os_server_legacy_services | first }}:
+          {{ _legacy_svc.state | default('not found') }}). Nothing was removed.
+        quiet: true
+
+    - name: Read the migration marker
+      ansible.builtin.slurp:
+        src: "{{ unifi_os_server_legacy_archive_dir }}/MIGRATED"
+      register: _uos_purge_migrated_content
+
+    - name: Set the migration archive directory
+      ansible.builtin.set_fact:
+        _uos_purge_run_dir: >-
+          {{ _uos_purge_migrated_content.content | b64decode
+             | regex_search('/[^ ]+/README[.]txt') | default('', true) | dirname }}
+
+    - name: Assert the migration archive directory is known
+      ansible.builtin.assert:
+        that:
+          - _uos_purge_run_dir | length > 0
+        fail_msg: >-
+          Refusing to purge: the MIGRATED marker does not name an archive directory.
+          Nothing was removed.
+        quiet: true
+
+    - name: Verify the archive against its checksums
+      ansible.builtin.command:
+        argv: [sha256sum, --check, --quiet, SHA256SUMS]
+        chdir: "{{ _uos_purge_run_dir }}"
+      changed_when: false
+      check_mode: false
+
+    - name: List the archive
+      ansible.builtin.command:
+        argv: [tar, --list, --gzip, --file, "{{ _uos_purge_run_dir }}/legacy-network.tar.gz"]
+      register: _uos_purge_tar
+      changed_when: false
+      check_mode: false
+
+    # ------------------------------------------------------------- inventory
+    - name: Get the legacy paths that still exist
+      ansible.builtin.stat:
+        path: "{{ path }}"
+        follow: false
+      loop: >-
+        {{ (unifi_os_server_legacy_paths + unifi_os_server_legacy_extra_paths) | unique
+           | reject('in', [] if unifi_os_server_purge_legacy_mongodb | bool
+                          else unifi_os_server_legacy_mongodb_paths) | list }}
+      loop_control:
+        loop_var: path
+      register: _uos_purge_path_status
+
+    - name: Find versioned tarball installs under /opt
+      ansible.builtin.find:
+        paths: /opt
+        patterns: "unifi-*"
+        file_type: directory
+      register: _uos_purge_opt_versions
+
+    # The masked unit is a symlink to /dev/null at one of the unit paths; it is
+    # what keeps a reinstalled package from starting, so it stays.
+    - name: Set the paths to remove
+      vars:
+        _existing: >-
+          {{ _uos_purge_path_status.results | selectattr('stat.exists') | map(attribute='stat')
+             | rejectattr('lnk_source', 'defined')
+             | list
+             + (_uos_purge_path_status.results | selectattr('stat.exists') | map(attribute='stat')
+                | selectattr('lnk_source', 'defined') | rejectattr('lnk_source', 'equalto', '/dev/null')
+                | list) }}
+      ansible.builtin.set_fact:
+        _uos_purge_paths: >-
+          {{ ((_existing | map(attribute='path') | list)
+              + (_uos_purge_opt_versions.files | map(attribute='path') | list))
+             | unique | sort }}
+
+    - name: Set the archived entries
+      ansible.builtin.set_fact:
+        _uos_purge_archived: "{{ _uos_purge_tar.stdout_lines | map('regex_replace', '/$', '') | list }}"
+
+    - name: Assert every path to remove is in the archive
+      vars:
+        _missing: >-
+          {{ _uos_purge_paths | map('regex_replace', '^/', '') | reject('in', _uos_purge_archived) | list }}
+      ansible.builtin.assert:
+        that:
+          - _missing | length == 0
+        fail_msg: >-
+          Refusing to purge: {{ _missing | map('regex_replace', '^', '/') | list }} exist but are not in
+          {{ _uos_purge_run_dir }}/legacy-network.tar.gz, so deleting them would lose data. Archive
+          them yourself, or remove them from 'unifi_os_server_legacy_paths'. Nothing was removed.
+        quiet: true
+
+    - name: Gather the installed packages
+      when: ansible_pkg_mgr == 'apt'
+      ansible.builtin.package_facts:
+        manager: apt
+
+    - name: Set the packages to purge
+      ansible.builtin.set_fact:
+        _uos_purge_packages: >-
+          {{ (unifi_os_server_legacy_packages
+              + (unifi_os_server_legacy_mongodb_packages if unifi_os_server_purge_legacy_mongodb | bool else []))
+             | select('in', (ansible_facts.packages | default({})).keys() | list) | list }}
+
+    - name: Find the legacy apt repository definitions
+      when: ansible_pkg_mgr == 'apt'
+      ansible.builtin.find:
+        paths: /etc/apt/sources.list.d
+        patterns: ["*.list", "*.sources"]
+        contains: >-
+          {{ 'ubnt[.]com|dl[.]ui[.]com'
+             ~ ('|repo[.]mongodb[.]org' if unifi_os_server_purge_legacy_mongodb | bool else '') }}
+      register: _uos_purge_apt_sources
+
+    - name: Find the legacy apt signing keys
+      when: ansible_pkg_mgr == 'apt'
+      ansible.builtin.find:
+        paths:
+          - /usr/share/keyrings
+          - /etc/apt/keyrings
+          - /etc/apt/trusted.gpg.d
+        patterns: >-
+          {{ ['*unifi*', '*ubiquiti*', '*ubnt*']
+             + (['*mongodb*', '*mongo-server*'] if unifi_os_server_purge_legacy_mongodb | bool else []) }}
+      register: _uos_purge_apt_keys
+
+    - name: Report what will be removed
+      ansible.builtin.debug:
+        msg:
+          archive_kept: "{{ _uos_purge_run_dir }}"
+          packages: "{{ _uos_purge_packages }}"
+          paths: "{{ _uos_purge_paths }}"
+          apt_sources: "{{ _uos_purge_apt_sources.files | default([]) | map(attribute='path') | list }}"
+          apt_keys: "{{ _uos_purge_apt_keys.files | default([]) | map(attribute='path') | list }}"
+
+    # ---------------------------------------------------------------- purge
+    - name: Purge the legacy packages
+      when: _uos_purge_packages | length > 0
+      ansible.builtin.apt:
+        name: "{{ _uos_purge_packages }}"
+        state: absent
+        purge: true
+        autoremove: "{{ unifi_os_server_legacy_purge_autoremove | bool }}"
+
+    - name: Remove the legacy paths
+      ansible.builtin.file:
+        path: "{{ path }}"
+        state: absent
+      loop: "{{ _uos_purge_paths }}"
+      loop_control:
+        loop_var: path
+
+    - name: Remove the legacy apt repositories and keys
+      ansible.builtin.file:
+        path: "{{ path }}"
+        state: absent
+      loop: >-
+        {{ (_uos_purge_apt_sources.files | default([]) + _uos_purge_apt_keys.files | default([]))
+           | map(attribute='path') | list }}
+      loop_control:
+        loop_var: path
+      register: _uos_purge_apt_removed
+
+    - name: Refresh the apt cache
+      when: _uos_purge_apt_removed is changed
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Record the purge
+      ansible.builtin.copy:
+        dest: "{{ unifi_os_server_legacy_archive_dir }}/PURGED"
+        content: |
+          Legacy UniFi Network Server purged at {{ ansible_date_time.iso8601 }}.
+          Archive kept: {{ _uos_purge_run_dir }}
+          Packages purged: {{ _uos_purge_packages | join(', ') or 'none' }}
+          Paths removed:
+          {% for path in _uos_purge_paths %}
+            {{ path }}
+          {% endfor %}
+          apt sources and keys removed:
+          {% for path in (_uos_purge_apt_sources.files | default([]) + _uos_purge_apt_keys.files | default([])) %}
+            {{ path.path }}
+          {% endfor %}
+          '{{ unifi_os_server_legacy_services | first }}.service' stays masked.
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Look for schedules that still apply the legacy role
+      ansible.builtin.command:
+        argv:
+          - grep
+          - --recursive
+          - --files-with-matches
+          - --no-messages
+          - ansible-pull-unifi-network-server
+          - /etc/cron.d
+          - /etc/crontab
+          - /var/spool/cron
+          - /etc/systemd/system
+      register: _uos_purge_old_pull
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Warn about schedules that still apply the legacy role
+      when: _uos_purge_old_pull.stdout_lines | length > 0
+      ansible.builtin.debug:
+        msg: >-
+          These still run ansible-pull-unifi-network-server, which would try to reinstall the
+          legacy controller: {{ _uos_purge_old_pull.stdout_lines | join(', ') }}. Remove them.
