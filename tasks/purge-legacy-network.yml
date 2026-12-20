@@ -204,10 +204,9 @@
            | map(attribute='path') | list }}
       loop_control:
         loop_var: path
-      register: _uos_purge_apt_removed
 
     - name: Refresh the apt cache
-      when: _uos_purge_apt_removed is changed
+      when: (_uos_purge_apt_sources.files | default([])) | length > 0
       ansible.builtin.apt:
         update_cache: true
 
